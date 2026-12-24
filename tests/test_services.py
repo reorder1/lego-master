@@ -185,6 +185,11 @@ async def test_web_admin_auth_and_api(ctx):
         assert resp.status == 200
         assert "Privacy Policy" in await resp.text()
 
+        for short_path in ("/bot", "/dm", "/discord"):
+            resp = await client.get(short_path, allow_redirects=False)
+            assert resp.status == 302
+            assert resp.headers["Location"] == "https://discord.com/users/1585566566991396938"
+
         # Protected endpoints require Basic Auth
         resp = await client.get("/api/stats")
         assert resp.status == 401

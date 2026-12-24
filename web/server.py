@@ -43,7 +43,8 @@ def _check_basic_auth(request: web.Request, settings: Settings) -> bool:
     return user_ok and pass_ok
 
 
-PUBLIC_PATHS = {"/health", "/terms", "/privacy"}
+BOT_PROFILE_URL = "https://discord.com/users/1585566566991396938"
+PUBLIC_PATHS = {"/health", "/terms", "/privacy", "/bot", "/dm", "/discord"}
 
 
 @web.middleware
@@ -110,6 +111,14 @@ def create_web_app(
     async def privacy(request: web.Request) -> web.Response:
         html = privacy_path.read_text(encoding="utf-8")
         return web.Response(text=html, content_type="text/html")
+
+    async def bot_redirect(request: web.Request) -> web.Response:
+        bot_instance: LegoMasterBot | None = request.app["bot"]
+        if bot_instance is not None and bot_instance.user is not None:
+            target = f"https://discord.com/users/{bot_instance.user.id}"
+        else:
+            target = BOT_PROFILE_URL
+        raise web.HTTPFound(location=target)
 
     async def index(request: web.Request) -> web.Response:
         html = dashboard_path.read_text(encoding="utf-8")
@@ -294,6 +303,9 @@ def create_web_app(
             web.get("/health", health),
             web.get("/terms", terms),
             web.get("/privacy", privacy),
+            web.get("/bot", bot_redirect),
+            web.get("/dm", bot_redirect),
+            web.get("/discord", bot_redirect),
             web.get("/", index),
             web.get("/api/stats", api_stats),
             web.get("/api/users", api_list_users),
