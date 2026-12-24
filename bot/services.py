@@ -1,0 +1,397 @@
+"""Shared business logic for CID verification, IGN updates, CSV imports, and rewards."""
+
+from __future__ import annotations
+
+import csv
+import io
+import re
+from collections import defaultdict
+from dataclasses import dataclass
+from typing import Any
+
+from db import Database
+
+MAX_IGN_LENGTH = 64
+MAX_EVENT_LENGTH = 150
+MAX_CODE_LENGTH = 128
+
+
+def normalize_cid(raw: str) -> str:
+    """Normalize a CID for consistent storage and matching."""
+    return raw.strip().upper()
+
+
+def clean_ign(raw: str) -> str:
+    """Trim and collapse whitespace in an IGN."""
+    return " ".join(raw.strip().split())
+
+
+def parse_code_list(raw: str) -> list[str]:
+    """Split a string of one or more codes separated by newlines, commas, or semicolons."""
+    tokens = re.split(r"[\r\n,;]+", raw)
+    seen: set[str] = set()
+    codes: list[str] = []
+    for token in tokens:
+        code = token.strip()
+        if not code:
+            continue
+        if code not in seen:
+            seen.add(code)
+            codes.append(code)
+    return codes
+
+
+def parse_users_csv(text: str) -> tuple[list[tuple[str, str]], list[str]]:
+    """Parse CID,IGN rows from CSV/TSV text (optional header row)."""
+    rows: list[tuple[str, str]] = []
+    errors: list[str] = []
+    cleaned = text.strip()
+    if not cleaned:
+        return rows, ["Input is empty."]
+
+    sample = cleaned.splitlines()[0]
+    delimiter = "\t" if "\t" in sample and "," not in sample else ","
+    reader = csv.reader(io.StringIO(cleaned), delimiter=delimiter)
+
+    for line_no, cols in enumerate(reader, start=1):
+        if not cols or all(not c.strip() for c in cols):
+            continue
+        if len(cols) < 2:
+            errors.append(f"Line {line_no}: expected 'CID, IGN' (got {len(cols)} column).")
+            continue
+        cid_raw, ign_raw = cols[0].strip(), cols[1].strip()
+        if line_no == 1 and cid_raw.lower() == "cid" and ign_raw.lower() in {"ign", "name", "username"}:
+            continue
+        cid = normalize_cid(cid_raw)
+        ign = clean_ign(ign_raw)
+        if not cid:
+            errors.append(f"Line {line_no}: CID is empty.")
+            continue
+        if not ign:
+            errors.append(f"Line {line_no}: IGN for CID {cid} is empty.")
+            continue
+        if len(ign) > MAX_IGN_LENGTH:
+            errors.append(f"Line {line_no}: IGN for CID {cid} exceeds {MAX_IGN_LENGTH} characters.")
+            continue
+        rows.append((cid, ign))
+    return rows, errors
+
+
+def parse_rewards_csv(text: str) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """Parse CID,Event,Code rows from CSV/TSV text (optional header row).
+
+    Supports multiple rows per (CID, Event) as well as semicolon/pipe-separated codes in column 3.
+    """
+    rows: list[tuple[str, str, str]] = []
+    errors: list[str] = []
+    cleaned = text.strip()
+    if not cleaned:
+        return rows, ["Input is empty."]
+
+    sample = cleaned.splitlines()[0]
+    delimiter = "\t" if "\t" in sample and "," not in sample else ","
+    reader = csv.reader(io.StringIO(cleaned), delimiter=delimiter)
+
+    for line_no, cols in enumerate(reader, start=1):
+        if not cols or all(not c.strip() for c in cols):
+            continue
+        if len(cols) < 3:
+            errors.append(f"Line {line_no}: expected 'CID, Event, Code' (got {len(cols)} columns).")
+            continue
+        cid_raw, event_raw, codes_raw = cols[0].strip(), cols[1].strip(), cols[2].strip()
+        if (
+            line_no == 1
+            and cid_raw.lower() == "cid"
+            and event_raw.lower() in {"event", "reason", "title"}
+            and codes_raw.lower() in {"code", "codes", "reward"}
+        ):
+            continue
+        cid = normalize_cid(cid_raw)
+        event = event_raw.strip()
+        if not cid:
+            errors.append(f"Line {line_no}: CID is empty.")
+            continue
+        if not event:
+            errors.append(f"Line {line_no}: Event/reason for CID {cid} is empty.")
+            continue
+        if len(event) > MAX_EVENT_LENGTH:
+            errors.append(f"Line {line_no}: Event exceeds {MAX_EVENT_LENGTH} characters.")
+            continue
+        codes = [c.strip() for c in re.split(r"[;|]+", codes_raw) if c.strip()]
+        if not codes:
+            errors.append(f"Line {line_no}: Code for CID {cid} is empty.")
+            continue
+        for code in codes:
+            if len(code) > MAX_CODE_LENGTH:
+                errors.append(f"Line {line_no}: Code exceeds {MAX_CODE_LENGTH} characters.")
+                continue
+            rows.append((cid, event, code))
+    return rows, errors
+
+
+def group_rewards_by_event(rewards: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Group reward rows by event name while preserving insertion order."""
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for reward in rewards:
+        grouped[str(reward["event"])].append(reward)
+    return dict(grouped)
+
+
+@dataclass
+class ClaimResult:
+    ok: bool
+    message: str
+    user: dict[str, Any] | None = None
+    reason: str = ""
+
+
+class LegoMasterService:
+    """Core domain operations shared by Discord cogs and the web admin backend."""
+
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    async def upsert_user(self, cid_raw: str, ign_raw: str, actor: str) -> tuple[bool, dict[str, Any]]:
+        cid = normalize_cid(cid_raw)
+        ign = clean_ign(ign_raw)
+        if not cid:
+            raise ValueError("CID cannot be empty.")
+        if not ign:
+            raise ValueError("IGN cannot be empty.")
+        if len(ign) > MAX_IGN_LENGTH:
+            raise ValueError(f"IGN cannot exceed {MAX_IGN_LENGTH} characters.")
+
+        created = await self.db.upsert_user(cid, ign)
+        user = await self.db.get_user_by_cid(cid)
+        assert user is not None
+        await self.db.log_audit(
+            action="user_created" if created else "user_updated",
+            actor=actor,
+            target_cid=cid,
+            details=f"IGN={ign}",
+        )
+        return created, user
+
+    async def bulk_upsert_users(
+        self, entries: list[tuple[str, str]], actor: str
+    ) -> dict[str, Any]:
+        created_count = 0
+        updated_count = 0
+        for cid, ign in entries:
+            created, _ = await self.upsert_user(cid, ign, actor=actor)
+            if created:
+                created_count += 1
+            else:
+                updated_count += 1
+        return {"created": created_count, "updated": updated_count, "total": len(entries)}
+
+    async def claim_cid(self, cid_raw: str, discord_id: int, discord_tag: str) -> ClaimResult:
+        cid = normalize_cid(cid_raw)
+        if not cid:
+            return ClaimResult(False, "Please provide a valid CID.", reason="invalid_cid")
+
+        existing_for_discord = await self.db.get_user_by_discord_id(discord_id)
+        if existing_for_discord is not None:
+            if existing_for_discord["cid"] == cid:
+                return ClaimResult(
+                    False,
+                    f"You are already verified with CID `{cid}` (IGN: **{existing_for_discord['ign']}**).",
+                    user=existing_for_discord,
+                    reason="already_linked_same",
+                )
+            return ClaimResult(
+                False,
+                f"Your Discord account is already linked to CID `{existing_for_discord['cid']}`. "
+                "Matching is one-time — contact an admin if this needs to be reverted.",
+                user=existing_for_discord,
+                reason="discord_already_linked",
+            )
+
+        target = await self.db.get_user_by_cid(cid)
+        if target is None:
+            return ClaimResult(
+                False,
+                f"CID `{cid}` was not found in the user list. Please double-check your CID or contact an admin.",
+                reason="cid_not_found",
+            )
+
+        if target["discord_id"] is not None:
+            return ClaimResult(
+                False,
+                f"CID `{cid}` has already been claimed by another Discord user. "
+                "Matching is one-time — contact an admin if you believe this is a mistake.",
+                reason="cid_already_claimed",
+            )
+
+        await self.db.link_discord_user(cid, discord_id, discord_tag)
+        updated = await self.db.get_user_by_cid(cid)
+        await self.db.log_audit(
+            action="cid_claimed",
+            actor=f"{discord_tag} ({discord_id})",
+            target_cid=cid,
+            details=f"IGN={updated['ign'] if updated else target['ign']}",
+        )
+        return ClaimResult(
+            True,
+            f"Successfully verified! Your Discord account is now linked to CID `{cid}`.",
+            user=updated,
+            reason="ok",
+        )
+
+    async def update_ign_for_discord(
+        self, discord_id: int, new_ign_raw: str, actor: str
+    ) -> ClaimResult:
+        user = await self.db.get_user_by_discord_id(discord_id)
+        if user is None:
+            return ClaimResult(
+                False,
+                "You haven't verified a CID yet. Message the bot with your CID first.",
+                reason="not_linked",
+            )
+        new_ign = clean_ign(new_ign_raw)
+        if not new_ign:
+            return ClaimResult(False, "IGN cannot be empty.", reason="invalid_ign")
+        if len(new_ign) > MAX_IGN_LENGTH:
+            return ClaimResult(
+                False,
+                f"IGN cannot exceed {MAX_IGN_LENGTH} characters.",
+                reason="ign_too_long",
+            )
+        old_ign = user["ign"]
+        await self.db.update_user_ign(user["cid"], new_ign)
+        updated = await self.db.get_user_by_cid(user["cid"])
+        await self.db.log_audit(
+            action="ign_updated",
+            actor=actor,
+            target_cid=user["cid"],
+            details=f"{old_ign} -> {new_ign}",
+        )
+        return ClaimResult(
+            True,
+            f"Updated your IGN for CID `{user['cid']}` from **{old_ign}** to **{new_ign}**.",
+            user=updated,
+            reason="ok",
+        )
+
+    async def revert_cid_link(self, cid_raw: str, actor: str) -> ClaimResult:
+        cid = normalize_cid(cid_raw)
+        user = await self.db.get_user_by_cid(cid)
+        if user is None:
+            return ClaimResult(False, f"CID `{cid}` not found.", reason="cid_not_found")
+        if user["discord_id"] is None:
+            return ClaimResult(
+                False,
+                f"CID `{cid}` is not currently linked to any Discord account.",
+                user=user,
+                reason="not_linked",
+            )
+        prev_tag = user["discord_tag"] or str(user["discord_id"])
+        prev_id = user["discord_id"]
+        await self.db.unlink_discord_user(cid)
+        updated = await self.db.get_user_by_cid(cid)
+        await self.db.log_audit(
+            action="cid_reverted",
+            actor=actor,
+            target_cid=cid,
+            details=f"Unlinked {prev_tag} ({prev_id})",
+        )
+        return ClaimResult(
+            True,
+            f"Reverted verification link for CID `{cid}` (previously linked to {prev_tag}).",
+            user=updated,
+            reason="ok",
+        )
+
+    async def add_rewards(
+        self,
+        cid_raw: str,
+        event_raw: str,
+        codes: list[str],
+        created_by: str,
+    ) -> list[dict[str, Any]]:
+        cid = normalize_cid(cid_raw)
+        event = event_raw.strip()
+        if not cid:
+            raise ValueError("CID cannot be empty.")
+        if not event:
+            raise ValueError("Event/reason cannot be empty.")
+        if len(event) > MAX_EVENT_LENGTH:
+            raise ValueError(f"Event/reason cannot exceed {MAX_EVENT_LENGTH} characters.")
+        cleaned_codes = [c.strip() for c in codes if c.strip()]
+        if not cleaned_codes:
+            raise ValueError("At least one reward code is required.")
+
+        user = await self.db.get_user_by_cid(cid)
+        if user is None:
+            raise ValueError(f"CID '{cid}' does not exist in the user list. Add the user first.")
+
+        created: list[dict[str, Any]] = []
+        for code in cleaned_codes:
+            if len(code) > MAX_CODE_LENGTH:
+                raise ValueError(f"Code '{code[:20]}...' exceeds {MAX_CODE_LENGTH} characters.")
+            reward = await self.db.create_reward(cid, event, code, created_by=created_by)
+            created.append(reward)
+
+        await self.db.log_audit(
+            action="rewards_created",
+            actor=created_by,
+            target_cid=cid,
+            details=f"Event='{event}', count={len(created)}",
+        )
+        return created
+
+    async def bulk_add_rewards(
+        self, entries: list[tuple[str, str, str]], created_by: str
+    ) -> dict[str, Any]:
+        """Insert multiple (cid, event, code) rows; collects per-CID missing errors without aborting valid rows."""
+        created_rewards: list[dict[str, Any]] = []
+        errors: list[str] = []
+        for cid, event, code in entries:
+            try:
+                user = await self.db.get_user_by_cid(cid)
+                if user is None:
+                    errors.append(f"CID '{cid}' not found in user list (skipped code for '{event}').")
+                    continue
+                reward = await self.db.create_reward(cid, event, code, created_by=created_by)
+                created_rewards.append(reward)
+            except ValueError as exc:
+                errors.append(str(exc))
+
+        if created_rewards:
+            await self.db.log_audit(
+                action="rewards_bulk_created",
+                actor=created_by,
+                details=f"count={len(created_rewards)}, errors={len(errors)}",
+            )
+        return {
+            "created_count": len(created_rewards),
+            "created_rewards": created_rewards,
+            "errors": errors,
+        }
+
+    async def get_pending_rewards_for_discord(
+        self, discord_id: int
+    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+        user = await self.db.get_user_by_discord_id(discord_id)
+        if user is None:
+            return None, []
+        pending = await self.db.get_pending_rewards_for_cid(user["cid"])
+        return user, pending
+
+    async def mark_rewards_delivered(
+        self,
+        rewards: list[dict[str, Any]],
+        actor: str,
+        target_cid: str | None = None,
+        action: str = "rewards_claimed",
+    ) -> None:
+        if not rewards:
+            return
+        ids = [int(r["id"]) for r in rewards]
+        await self.db.mark_rewards_claimed(ids, mark_sent=True)
+        await self.db.log_audit(
+            action=action,
+            actor=actor,
+            target_cid=target_cid or str(rewards[0]["cid"]),
+            details=f"count={len(ids)}, events={sorted({str(r['event']) for r in rewards})}",
+        )

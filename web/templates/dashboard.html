@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>lego-master • Admin Dashboard</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-hover: #263449;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --accent-hover: #d97706;
+      --green: #10b981;
+      --red: #ef4444;
+      --blue: #3b82f6;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .badge.ok { color: var(--green); border-color: rgba(16,185,129,0.4); }
+    .badge.warn { color: var(--accent); border-color: rgba(245,158,11,0.4); }
+    .badge.err { color: var(--red); border-color: rgba(239,68,68,0.4); }
+    main {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+    .stat-card .label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-card .value { font-size: 1.7rem; font-weight: 700; margin-top: 4px; }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--muted);
+      font-size: 0.95rem;
+      font-weight: 600;
+      padding: 10px 16px;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 1.05rem;
+    }
+    label {
+      display: block;
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    input[type="text"], textarea, select {
+      width: 100%;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      padding: 9px 11px;
+      font-size: 0.9rem;
+      margin-bottom: 10px;
+      font-family: inherit;
+    }
+    textarea { min-height: 92px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.83rem; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .btn {
+      background: var(--accent);
+      color: #0f172a;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn-secondary { background: #334155; color: var(--text); }
+    .btn-secondary:hover { background: #475569; }
+    .btn-danger { background: rgba(239,68,68,0.18); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
+    .btn-danger:hover { background: rgba(239,68,68,0.3); }
+    .btn-sm { padding: 5px 10px; font-size: 0.78rem; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
+    code {
+      background: #0b1220;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 0.84rem;
+    }
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 12px 16px;
+      border-radius: 10px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+      display: none;
+      max-width: 420px;
+      z-index: 1000;
+    }
+    .toast.show { display: block; }
+    .toast.ok { border-color: var(--green); }
+    .toast.err { border-color: var(--red); }
+    .table-wrap { overflow-x: auto; }
+    .muted { color: var(--muted); font-size: 0.82rem; }
+    .checkbox-row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 0.88rem; color: var(--text); }
+    .checkbox-row input { width: auto; margin: 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🧱 lego-master Admin</h1>
+    <div class="row">
+      <span id="botStatus" class="badge">Bot: Checking…</span>
+      <span id="dbStatus" class="badge">DB: —</span>
+      <button class="btn btn-secondary btn-sm" onclick="refreshAll()">Refresh</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="stats-grid">
+      <div class="stat-card"><div class="label">Total CIDs</div><div class="value" id="statTotalUsers">-</div></div>
+      <div class="stat-card"><div class="label">Verified</div><div class="value" id="statLinkedUsers" style="color:var(--green)">-</div></div>
+      <div class="stat-card"><div class="label">Unverified</div><div class="value" id="statUnlinkedUsers" style="color:var(--muted)">-</div></div>
+      <div class="stat-card"><div class="label">Pending Codes</div><div class="value" id="statPendingRewards" style="color:var(--accent)">-</div></div>
+      <div class="stat-card"><div class="label">Claimed Codes</div><div class="value" id="statClaimedRewards" style="color:var(--blue)">-</div></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('users', this)">Users (CID & IGN)</button>
+      <button class="tab-btn" onclick="switchTab('rewards', this)">Code Rewards</button>
+      <button class="tab-btn" onclick="switchTab('audit', this)">Audit Log</button>
+    </div>
+
+    <!-- USERS TAB -->
+    <section id="tab-users" class="tab-panel active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Add / Update User</h2>
+          <form onsubmit="submitUser(event)">
+            <label for="userCid">CID</label>
+            <input id="userCid" type="text" placeholder="e.g. CID-1001" required />
+            <label for="userIgn">IGN</label>
+            <input id="userIgn" type="text" placeholder="In-game name" required />
+            <button type="submit" class="btn">Save User</button>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Bulk Load Users (CSV)</h2>
+          <p class="muted" style="margin-top:0">Format: <code>CID,IGN</code> per line (header optional) or upload a CSV file.</p>
+          <input type="file" id="usersFile" accept=".csv,.txt" onchange="loadFileIntoTextarea(this, 'usersCsv')" style="margin-bottom:8px" />
+          <textarea id="usersCsv" placeholder="CID,IGN&#10;CID-1001,BrickBuilder&#10;CID-1002,MasterCreator"></textarea>
+          <button class="btn" onclick="submitBulkUsers()">Upload Users</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between; margin-bottom:12px;">
+          <h2 style="margin:0">User Directory</h2>
+          <input id="userSearch" type="text" placeholder="Search CID, IGN, or Discord tag…" style="max-width:280px; margin:0" oninput="loadUsers()" />
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>CID</th>
+                <th>IGN</th>
+                <th>Status</th>
+                <th>Discord User</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="usersBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- REWARDS TAB -->
+    <section id="tab-rewards" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Issue Reward Code(s)</h2>
+          <form onsubmit="submitReward(event)">
+            <label for="rewardCid">CID</label>
+            <input id="rewardCid" type="text" placeholder="e.g. CID-1001" required />
+            <label for="rewardEvent">Event / Reason</label>
+            <input id="rewardEvent" type="text" placeholder="e.g. December Build Contest" required />
+            <label for="rewardCodes">Code(s) — one per line, comma, or semicolon separated</label>
+            <textarea id="rewardCodes" placeholder="LEGO-AAAA-1111&#10;LEGO-BBBB-2222" required></textarea>
+            <label class="checkbox-row">
+              <input type="checkbox" id="rewardSendNow" />
+              Send DM immediately if user is verified
+            </label>
+            <button type="submit" class="btn">Add Reward(s)</button>
+          </form>
+        </div>
+        <div class="card">
+          <h2>Bulk Upload Rewards (CSV)</h2>
+          <p class="muted" style="margin-top:0">Format: <code>CID,Event,Code</code> per line. Multiple rows per event or <code>;</code>-separated codes supported.</p>
+          <input type="file" id="rewardsFile" accept=".csv,.txt" onchange="loadFileIntoTextarea(this, 'rewardsCsv')" style="margin-bottom:8px" />
+          <textarea id="rewardsCsv" placeholder="CID,Event,Code&#10;CID-1001,Winter Event,CODE-111;CODE-222&#10;CID-1002,Winter Event,CODE-333"></textarea>
+          <label class="checkbox-row">
+            <input type="checkbox" id="bulkSendNow" />
+            Send DMs immediately to verified users
+          </label>
+          <button class="btn" onclick="submitBulkRewards()">Upload Rewards</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between; margin-bottom:12px;">
+          <h2 style="margin:0">Reward Codes</h2>
+          <div class="row">
+            <select id="rewardStatusFilter" style="width:auto; margin:0" onchange="loadRewards()">
+              <option value="">All Status</option>
+              <option value="pending">Pending</option>
+              <option value="claimed">Claimed</option>
+            </select>
+            <input id="rewardSearch" type="text" placeholder="Search CID, event, code…" style="width:220px; margin:0" oninput="loadRewards()" />
+            <button class="btn btn-secondary btn-sm" onclick="sendAllPending()">Send All Pending DMs</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>CID</th>
+                <th>IGN</th>
+                <th>Event / Reason</th>
+                <th>Code</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="rewardsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- AUDIT TAB -->
+    <section id="tab-audit" class="tab-panel">
+      <div class="card">
+        <h2>Recent Audit Log</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time (UTC)</th>
+                <th>Action</th>
+                <th>Actor</th>
+                <th>Target CID</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody id="auditBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    function esc(str) {
+      return String(str ?? "").replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    function showToast(msg, isError = false) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.className = "toast show " + (isError ? "err" : "ok");
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => { el.className = "toast"; }, 4200);
+    }
+
+    function switchTab(name, btn) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+      btn.classList.add("active");
+      document.getElementById("tab-" + name).classList.add("active");
+      if (name === "audit") loadAudit();
+    }
+
+    function loadFileIntoTextarea(input, targetId) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => { document.getElementById(targetId).value = reader.result; };
+      reader.readAsText(file);
+    }
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        ...opts
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || ("HTTP " + res.status));
+      return data;
+    }
+
+    async function loadStats() {
+      const s = await api("/api/stats");
+      document.getElementById("statTotalUsers").textContent = s.total_users;
+      document.getElementById("statLinkedUsers").textContent = s.linked_users;
+      document.getElementById("statUnlinkedUsers").textContent = s.unlinked_users;
+      document.getElementById("statPendingRewards").textContent = s.pending_rewards;
+      document.getElementById("statClaimedRewards").textContent = s.claimed_rewards;
+      document.getElementById("dbStatus").textContent = "DB: " + s.database;
+      const botEl = document.getElementById("botStatus");
+      botEl.textContent = s.bot_ready ? "Bot: Online" : "Bot: Offline";
+      botEl.className = "badge " + (s.bot_ready ? "ok" : "warn");
+    }
+
+    async function loadUsers() {
+      const q = encodeURIComponent(document.getElementById("userSearch").value.trim());
+      const data = await api("/api/users?search=" + q);
+      const tbody = document.getElementById("usersBody");
+      if (!data.users.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="muted">No users found.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = data.users.map(u => {
+        const linked = u.discord_id !== null && u.discord_id !== undefined;
+        return `
+          <tr>
+            <td><code>${esc(u.cid)}</code></td>
+            <td>${esc(u.ign)}</td>
+            <td><span class="badge ${linked ? "ok" : ""}">${linked ? "Verified" : "Unverified"}</span></td>
+            <td>${linked ? `${esc(u.discord_tag || "")} <span class="muted">(${esc(u.discord_id)})</span>` : '<span class="muted">—</span>'}</td>
+            <td class="row">
+              ${linked ? `<button class="btn btn-secondary btn-sm" onclick="revertUser('${esc(u.cid)}')">Revert Link</button>` : ""}
+              <button class="btn btn-danger btn-sm" onclick="deleteUser('${esc(u.cid)}')">Delete</button>
+            </td>
+          </tr>`;
+      }).join("");
+    }
+
+    async function submitUser(e) {
+      e.preventDefault();
+      try {
+        const cid = document.getElementById("userCid").value.trim();
+        const ign = document.getElementById("userIgn").value.trim();
+        const res = await api("/api/users", { method: "POST", body: JSON.stringify({ cid, ign }) });
+        showToast(`${res.created ? "Added" : "Updated"} ${res.user.cid} → ${res.user.ign}`);
+        e.target.reset();
+        refreshAll();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function submitBulkUsers() {
+      try {
+        const csv = document.getElementById("usersCsv").value;
+        const res = await api("/api/users/bulk", { method: "POST", body: JSON.stringify({ csv }) });
+        const s = res.summary;
+        let msg = `Processed ${s.total}: ${s.created} added, ${s.updated} updated.`;
+        if (res.errors.length) msg += ` (${res.errors.length} skipped)`;
+        showToast(msg, false);
+        refreshAll();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function revertUser(cid) {
+      if (!confirm(`Revert Discord link for CID ${cid}? The user will be able to re-claim it.`)) return;
+      try {
+        const res = await api(`/api/users/${encodeURIComponent(cid)}/revert`, { method: "POST" });
+        showToast(res.message);
+        refreshAll();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function deleteUser(cid) {
+      if (!confirm(`Delete CID ${cid} and all of its associated reward records?`)) return;
+      try {
+        await api(`/api/users/${encodeURIComponent(cid)}`, { method: "DELETE" });
+        showToast(`Deleted CID ${cid}`);
+        refreshAll();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function loadRewards() {
+      const status = encodeURIComponent(document.getElementById("rewardStatusFilter").value);
+      const q = encodeURIComponent(document.getElementById("rewardSearch").value.trim());
+      const data = await api(`/api/rewards?status=${status}&search=${q}`);
+      const tbody = document.getElementById("rewardsBody");
+      if (!data.rewards.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="muted">No rewards found.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = data.rewards.map(r => `
+        <tr>
+          <td class="muted">#${esc(r.id)}</td>
+          <td><code>${esc(r.cid)}</code></td>
+          <td>${esc(r.ign)}</td>
+          <td>${esc(r.event)}</td>
+          <td><code>${esc(r.code)}</code></td>
+          <td><span class="badge ${r.status === "claimed" ? "ok" : "warn"}">${esc(r.status)}</span></td>
+          <td><button class="btn btn-danger btn-sm" onclick="deleteReward(${r.id})">Delete</button></td>
+        </tr>`).join("");
+    }
+
+    async function submitReward(e) {
+      e.preventDefault();
+      try {
+        const payload = {
+          cid: document.getElementById("rewardCid").value.trim(),
+          event: document.getElementById("rewardEvent").value.trim(),
+          codes: document.getElementById("rewardCodes").value,
+          send_now: document.getElementById("rewardSendNow").checked,
+        };
+        const res = await api("/api/rewards", { method: "POST", body: JSON.stringify(payload) });
+        let msg = `Added ${res.created.length} code(s) for ${payload.cid}.`;
+        if (res.dm_status) msg += " " + res.dm_status.message;
+        showToast(msg);
+        e.target.reset();
+        refreshAll();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function submitBulkRewards() {
+      try {
+        const payload = {
+          csv: document.getElementById("rewardsCsv").value,
+          send_now: document.getElementById("bulkSendNow").checked,
+        };
+        const res = await api("/api/rewards/bulk", { method: "POST", body: JSON.stringify(payload) });
+        let msg = `Uploaded ${res.created_count} reward code(s).`;
+        if (res.dm_summary) msg += ` Sent to ${res.dm_summary.sent} user(s).`;
+        if (res.errors.length) msg += ` (${res.errors.length} issue(s))`;
+        showToast(msg);
+        refreshAll();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function sendAllPending() {
+      if (!confirm("Send all pending reward codes via DM to verified users?")) return;
+      try {
+        const res = await api("/api/rewards/send-pending", { method: "POST", body: JSON.stringify({}) });
+        const d = res.dm_summary;
+        showToast(`Dispatched to ${d.sent} user(s). Skipped unverified: ${d.unlinked}, Failed DM: ${d.failed}.`);
+        refreshAll();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function deleteReward(id) {
+      if (!confirm(`Delete reward #${id}?`)) return;
+      try {
+        await api(`/api/rewards/${id}`, { method: "DELETE" });
+        showToast(`Deleted reward #${id}`);
+        refreshAll();
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function loadAudit() {
+      const data = await api("/api/audit");
+      const tbody = document.getElementById("auditBody");
+      if (!data.logs.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="muted">No audit entries yet.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = data.logs.map(l => `
+        <tr>
+          <td class="muted">${esc(l.created_at)}</td>
+          <td><code>${esc(l.action)}</code></td>
+          <td>${esc(l.actor)}</td>
+          <td>${l.target_cid ? `<code>${esc(l.target_cid)}</code>` : "—"}</td>
+          <td class="muted">${esc(l.details || "")}</td>
+        </tr>`).join("");
+    }
+
+    async function refreshAll() {
+      try {
+        await Promise.all([loadStats(), loadUsers(), loadRewards()]);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    refreshAll();
+  </script>
+</body>
+</html>
