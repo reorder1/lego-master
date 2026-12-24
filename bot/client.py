@@ -77,9 +77,20 @@ class LegoMasterBot(commands.Bot):
 
         if self.settings.guild_id:
             guild = discord.Object(id=self.settings.guild_id)
-            self.tree.copy_global_to(guild=guild)
-            synced = await self.tree.sync(guild=guild)
-            logger.info("Synced %d slash commands to guild %s", len(synced), self.settings.guild_id)
+            try:
+                self.tree.copy_global_to(guild=guild)
+                synced = await self.tree.sync(guild=guild)
+                logger.info("Synced %d slash commands to guild %s", len(synced), self.settings.guild_id)
+            except discord.Forbidden:
+                logger.warning(
+                    "Missing access to sync slash commands to guild %s (403 / 50001). "
+                    "Make sure the bot is invited to that server with both 'bot' and "
+                    "'applications.commands' scopes, and that GUILD_ID is correct. "
+                    "Falling back to global command sync.",
+                    self.settings.guild_id,
+                )
+                synced = await self.tree.sync()
+                logger.info("Synced %d global slash commands", len(synced))
         else:
             synced = await self.tree.sync()
             logger.info("Synced %d global slash commands", len(synced))
