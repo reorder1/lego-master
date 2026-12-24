@@ -223,8 +223,8 @@
         <div class="card">
           <h2>Add / Update User</h2>
           <form onsubmit="submitUser(event)">
-            <label for="userCid">CID</label>
-            <input id="userCid" type="text" placeholder="e.g. CID-1001" required />
+            <label for="userCid">CID (10 digits, numbers only)</label>
+            <input id="userCid" type="text" inputmode="numeric" pattern="\d{10}" maxlength="10" placeholder="e.g. 1234567890" title="CID must be exactly 10 digits" required />
             <label for="userIgn">IGN</label>
             <input id="userIgn" type="text" placeholder="In-game name" required />
             <button type="submit" class="btn">Save User</button>
@@ -232,9 +232,9 @@
         </div>
         <div class="card">
           <h2>Bulk Load Users (CSV)</h2>
-          <p class="muted" style="margin-top:0">Format: <code>CID,IGN</code> per line (header optional) or upload a CSV file.</p>
+          <p class="muted" style="margin-top:0">Format: <code>CID,IGN</code> per line (10-digit CID first, header optional) or upload a CSV file.</p>
           <input type="file" id="usersFile" accept=".csv,.txt" onchange="loadFileIntoTextarea(this, 'usersCsv')" style="margin-bottom:8px" />
-          <textarea id="usersCsv" placeholder="CID,IGN&#10;CID-1001,BrickBuilder&#10;CID-1002,MasterCreator"></textarea>
+          <textarea id="usersCsv" placeholder="CID,IGN&#10;1234567890,BrickBuilder&#10;0987654321,MasterCreator"></textarea>
           <button class="btn" onclick="submitBulkUsers()">Upload Users</button>
         </div>
       </div>
@@ -267,8 +267,8 @@
         <div class="card">
           <h2>Issue Reward Code(s)</h2>
           <form onsubmit="submitReward(event)">
-            <label for="rewardCid">CID</label>
-            <input id="rewardCid" type="text" placeholder="e.g. CID-1001" required />
+            <label for="rewardCid">CID (10 digits, numbers only)</label>
+            <input id="rewardCid" type="text" inputmode="numeric" pattern="\d{10}" maxlength="10" placeholder="e.g. 1234567890" title="CID must be exactly 10 digits" required />
             <label for="rewardEvent">Event / Reason</label>
             <input id="rewardEvent" type="text" placeholder="e.g. December Build Contest" required />
             <label for="rewardCodes">Code(s) — one per line, comma, or semicolon separated</label>
@@ -282,9 +282,9 @@
         </div>
         <div class="card">
           <h2>Bulk Upload Rewards (CSV)</h2>
-          <p class="muted" style="margin-top:0">Format: <code>CID,Event,Code</code> per line. Multiple rows per event or <code>;</code>-separated codes supported.</p>
+          <p class="muted" style="margin-top:0">Format: <code>CID,Event,Code</code> per line (10-digit CID first). Multiple rows per event or <code>;</code>-separated codes supported.</p>
           <input type="file" id="rewardsFile" accept=".csv,.txt" onchange="loadFileIntoTextarea(this, 'rewardsCsv')" style="margin-bottom:8px" />
-          <textarea id="rewardsCsv" placeholder="CID,Event,Code&#10;CID-1001,Winter Event,CODE-111;CODE-222&#10;CID-1002,Winter Event,CODE-333"></textarea>
+          <textarea id="rewardsCsv" placeholder="CID,Event,Code&#10;1234567890,Winter Event,CODE-111;CODE-222&#10;0987654321,Winter Event,CODE-333"></textarea>
           <label class="checkbox-row">
             <input type="checkbox" id="bulkSendNow" />
             Send DMs immediately to verified users

@@ -14,11 +14,19 @@ from db import Database
 MAX_IGN_LENGTH = 64
 MAX_EVENT_LENGTH = 150
 MAX_CODE_LENGTH = 128
+CID_LENGTH = 10
+CID_RE = re.compile(r"^\d{10}$")
+CID_FORMAT_ERROR = "CID must be numbers only and exactly 10 digits (e.g. 1234567890)."
 
 
 def normalize_cid(raw: str) -> str:
-    """Normalize a CID for consistent storage and matching."""
-    return raw.strip().upper()
+    """Normalize a CID by trimming whitespace."""
+    return raw.strip()
+
+
+def is_valid_cid(cid: str) -> bool:
+    """Return True if CID is numbers only and exactly 10 characters."""
+    return bool(CID_RE.fullmatch(cid.strip()))
 
 
 def clean_ign(raw: str) -> str:
@@ -67,6 +75,9 @@ def parse_users_csv(text: str) -> tuple[list[tuple[str, str]], list[str]]:
         if not cid:
             errors.append(f"Line {line_no}: CID is empty.")
             continue
+        if not is_valid_cid(cid):
+            errors.append(f"Line {line_no}: invalid CID '{cid}' — must be exactly 10 digits.")
+            continue
         if not ign:
             errors.append(f"Line {line_no}: IGN for CID {cid} is empty.")
             continue
@@ -110,6 +121,9 @@ def parse_rewards_csv(text: str) -> tuple[list[tuple[str, str, str]], list[str]]
         event = event_raw.strip()
         if not cid:
             errors.append(f"Line {line_no}: CID is empty.")
+            continue
+        if not is_valid_cid(cid):
+            errors.append(f"Line {line_no}: invalid CID '{cid}' — must be exactly 10 digits.")
             continue
         if not event:
             errors.append(f"Line {line_no}: Event/reason for CID {cid} is empty.")
@@ -156,6 +170,8 @@ class LegoMasterService:
         ign = clean_ign(ign_raw)
         if not cid:
             raise ValueError("CID cannot be empty.")
+        if not is_valid_cid(cid):
+            raise ValueError(CID_FORMAT_ERROR)
         if not ign:
             raise ValueError("IGN cannot be empty.")
         if len(ign) > MAX_IGN_LENGTH:
@@ -188,8 +204,8 @@ class LegoMasterService:
     async def preview_cid_claim(self, cid_raw: str, discord_id: int) -> ClaimResult:
         """Validate whether a Discord user may claim a CID without linking it yet."""
         cid = normalize_cid(cid_raw)
-        if not cid:
-            return ClaimResult(False, "Please provide a valid CID.", reason="invalid_cid")
+        if not cid or not is_valid_cid(cid):
+            return ClaimResult(False, CID_FORMAT_ERROR, reason="invalid_cid")
 
         existing_for_discord = await self.db.get_user_by_discord_id(discord_id)
         if existing_for_discord is not None:
@@ -417,6 +433,8 @@ class LegoMasterService:
         event = event_raw.strip()
         if not cid:
             raise ValueError("CID cannot be empty.")
+        if not is_valid_cid(cid):
+            raise ValueError(CID_FORMAT_ERROR)
         if not event:
             raise ValueError("Event/reason cannot be empty.")
         if len(event) > MAX_EVENT_LENGTH:
