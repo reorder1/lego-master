@@ -272,27 +272,70 @@ class Database:
             )
         return await self.fetch_all("SELECT * FROM users ORDER BY cid ASC")
 
-    async def link_discord_user(self, cid: str, discord_id: int, discord_tag: str) -> None:
+    async def link_discord_user(self, cid: str, discord_id: int, discord_tag: str) -> bool:
+        """Atomically link a Discord user to an unclaimed CID. Never overwrites an existing link."""
         now = utc_now_iso()
-        await self.execute(
-            """
-            UPDATE users
-            SET discord_id = ?, discord_tag = ?, verified_at = ?, updated_at = ?
-            WHERE cid = ?
-            """,
-            (discord_id, discord_tag, now, now, cid),
-        )
+        if self.is_postgres:
+            assert self._pg_pool is not None
+            async with self._pg_pool.acquire() as conn:
+                status = await conn.execute(
+                    self._to_pg_query(
+                        """
+                        UPDATE users
+                        SET discord_id = ?, discord_tag = ?, verified_at = ?, updated_at = ?
+                        WHERE cid = ? AND discord_id IS NULL
+                        """
+                    ),
+                    discord_id,
+                    discord_tag,
+                    now,
+                    now,
+                    cid,
+                )
+                return status.endswith(" 1")
+        else:
+            assert self._sqlite_conn is not None
+            cursor = await self._sqlite_conn.execute(
+                """
+                UPDATE users
+                SET discord_id = ?, discord_tag = ?, verified_at = ?, updated_at = ?
+                WHERE cid = ? AND discord_id IS NULL
+                """,
+                (discord_id, discord_tag, now, now, cid),
+            )
+            await self._sqlite_conn.commit()
+            return cursor.rowcount == 1
 
-    async def unlink_discord_user(self, cid: str) -> None:
+    async def unlink_discord_user(
+        self, cid: str, expected_discord_id: int | None = None
+    ) -> bool:
+        """Unlink a Discord user from a CID, optionally requiring the caller to match the current linker."""
         now = utc_now_iso()
-        await self.execute(
+        if expected_discord_id is not None:
+            query = """
+                UPDATE users
+                SET discord_id = NULL, discord_tag = NULL, verified_at = NULL, updated_at = ?
+                WHERE cid = ? AND discord_id = ?
             """
-            UPDATE users
-            SET discord_id = NULL, discord_tag = NULL, verified_at = NULL, updated_at = ?
-            WHERE cid = ?
-            """,
-            (now, cid),
-        )
+            params: tuple[Any, ...] = (now, cid, expected_discord_id)
+        else:
+            query = """
+                UPDATE users
+                SET discord_id = NULL, discord_tag = NULL, verified_at = NULL, updated_at = ?
+                WHERE cid = ? AND discord_id IS NOT NULL
+            """
+            params = (now, cid)
+
+        if self.is_postgres:
+            assert self._pg_pool is not None
+            async with self._pg_pool.acquire() as conn:
+                status = await conn.execute(self._to_pg_query(query), *params)
+                return status.endswith(" 1")
+        else:
+            assert self._sqlite_conn is not None
+            cursor = await self._sqlite_conn.execute(query, params)
+            await self._sqlite_conn.commit()
+            return cursor.rowcount == 1
 
     async def update_user_ign(self, cid: str, ign: str) -> None:
         now = utc_now_iso()

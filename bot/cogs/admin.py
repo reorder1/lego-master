@@ -136,7 +136,7 @@ class AdminCog(commands.Cog, name="Admin"):
     # Revert / Unlink CID
     # ------------------------------------------------------------------
 
-    @commands.command(name="revert", aliases=["unlink"])
+    @commands.command(name="revert")
     async def revert_prefix(self, ctx: commands.Context, cid: str) -> None:
         """Manually revert a CID's Discord verification link."""
         if not self._is_admin_ctx(ctx):

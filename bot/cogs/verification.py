@@ -394,6 +394,51 @@ class VerificationCog(commands.Cog, name="Verification"):
             embed.set_footer(text=f"Verified at {user['verified_at']}")
         return embed, UpdateIGNView(self.bot, current_ign=user["ign"])
 
+    @commands.command(name="unlink")
+    async def unlink_prefix(self, ctx: commands.Context, cid: str | None = None) -> None:
+        """Unlink your own CID (only the Discord account that previously linked it can unlink)."""
+        result = await self.bot.service.unlink_own_cid(
+            discord_id=ctx.author.id,
+            actor=f"{ctx.author} ({ctx.author.id})",
+            cid_raw=cid,
+        )
+        color = discord.Color.green() if result.ok else discord.Color.red()
+        embed = discord.Embed(
+            title="Account Unlinked" if result.ok else "Could Not Unlink Account",
+            description=result.message,
+            color=color,
+        )
+        if ctx.guild is not None:
+            try:
+                await ctx.author.send(embed=embed)
+                await ctx.send(
+                    f"{ctx.author.mention} Sent your unlink result via DM.",
+                    delete_after=15,
+                )
+            except discord.Forbidden:
+                await ctx.send(embed=embed, delete_after=20)
+        else:
+            await ctx.send(embed=embed)
+
+    @app_commands.command(
+        name="unlink",
+        description="Unlink your own CID (only the previous linker can unlink)",
+    )
+    @app_commands.describe(cid="Optional: your linked CID (leave blank to unlink your current CID)")
+    async def unlink_slash(self, interaction: discord.Interaction, cid: str | None = None) -> None:
+        result = await self.bot.service.unlink_own_cid(
+            discord_id=interaction.user.id,
+            actor=f"{interaction.user} ({interaction.user.id})",
+            cid_raw=cid,
+        )
+        color = discord.Color.green() if result.ok else discord.Color.red()
+        embed = discord.Embed(
+            title="Account Unlinked" if result.ok else "Could Not Unlink Account",
+            description=result.message,
+            color=color,
+        )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
 
 async def setup(bot: LegoMasterBot) -> None:
     await bot.add_cog(VerificationCog(bot))

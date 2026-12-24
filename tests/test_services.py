@@ -214,3 +214,43 @@ async def test_preview_and_rename_ign_during_claim(ctx):
     actions = {l["action"] for l in logs}
     assert {"cid_claimed", "ign_updated"}.issubset(actions)
 
+
+@pytest.mark.asyncio
+async def test_only_previous_linker_can_unlink_no_overwrite(ctx):
+    _, db, service = ctx
+    await service.upsert_user("CID-88", "OwnerIGN", actor="admin")
+
+    # Owner links CID-88
+    res = await service.claim_cid("CID-88", discord_id=888, discord_tag="owner88")
+    assert res.ok
+
+    # Atomic DB layer refuses to overwrite an already-linked CID
+    overwrote = await db.link_discord_user("CID-88", discord_id=999, discord_tag="intruder99")
+    assert not overwrote
+    current = await db.get_user_by_cid("CID-88")
+    assert current is not None
+    assert current["discord_id"] == 888
+
+    # Another user cannot unlink CID-88
+    denied = await service.unlink_own_cid(discord_id=999, actor="intruder99", cid_raw="CID-88")
+    assert not denied.ok
+    assert denied.reason == "not_owner"
+    still_linked = await db.get_user_by_cid("CID-88")
+    assert still_linked is not None
+    assert still_linked["discord_id"] == 888
+
+    # Another user cannot claim/overwrite CID-88
+    claim_denied = await service.claim_cid("CID-88", discord_id=999, discord_tag="intruder99")
+    assert not claim_denied.ok
+    assert claim_denied.reason == "cid_already_claimed"
+
+    # Previous linker (888) CAN unlink their own CID
+    ok = await service.unlink_own_cid(discord_id=888, actor="owner88", cid_raw="CID-88")
+    assert ok.ok
+    assert ok.user is not None
+    assert ok.user["discord_id"] is None
+
+    logs = await db.list_audit_logs(limit=10)
+    assert any(l["action"] == "cid_unlinked_by_owner" for l in logs)
+
+

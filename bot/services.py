@@ -254,7 +254,14 @@ class LegoMasterService:
                 )
             recorded_ign = cleaned
 
-        await self.db.link_discord_user(cid, discord_id, discord_tag)
+        linked = await self.db.link_discord_user(cid, discord_id, discord_tag)
+        if not linked:
+            return ClaimResult(
+                False,
+                f"CID `{cid}` has already been claimed by another Discord user. "
+                "Overwriting an existing link is not allowed.",
+                reason="cid_already_claimed",
+            )
         if recorded_ign != old_ign:
             await self.db.update_user_ign(cid, recorded_ign)
             await self.db.log_audit(
@@ -274,6 +281,63 @@ class LegoMasterService:
         return ClaimResult(
             True,
             f"Successfully verified! Your Discord account is now linked to CID `{cid}`.",
+            user=updated,
+            reason="ok",
+        )
+
+    async def unlink_own_cid(
+        self,
+        discord_id: int,
+        actor: str,
+        cid_raw: str | None = None,
+    ) -> ClaimResult:
+        """Allow ONLY the Discord account that previously linked a CID to unlink it."""
+        if cid_raw is not None and cid_raw.strip():
+            cid = normalize_cid(cid_raw)
+            target = await self.db.get_user_by_cid(cid)
+            if target is None:
+                return ClaimResult(False, f"CID `{cid}` was not found.", reason="cid_not_found")
+            if target["discord_id"] is None:
+                return ClaimResult(
+                    False,
+                    f"CID `{cid}` is not currently linked to any Discord account.",
+                    user=target,
+                    reason="not_linked",
+                )
+            if int(target["discord_id"]) != discord_id:
+                return ClaimResult(
+                    False,
+                    f"Only the Discord account that previously linked CID `{cid}` can unlink it. "
+                    "You cannot unlink or overwrite another user's account.",
+                    reason="not_owner",
+                )
+        else:
+            target = await self.db.get_user_by_discord_id(discord_id)
+            if target is None:
+                return ClaimResult(
+                    False,
+                    "Your Discord account is not currently linked to any CID.",
+                    reason="not_linked",
+                )
+            cid = target["cid"]
+
+        unlinked = await self.db.unlink_discord_user(cid, expected_discord_id=discord_id)
+        if not unlinked:
+            return ClaimResult(
+                False,
+                f"Could not unlink CID `{cid}` because it is no longer linked to your Discord account.",
+                reason="not_owner",
+            )
+        updated = await self.db.get_user_by_cid(cid)
+        await self.db.log_audit(
+            action="cid_unlinked_by_owner",
+            actor=actor,
+            target_cid=cid,
+            details=f"Unlinked by previous linker ({discord_id})",
+        )
+        return ClaimResult(
+            True,
+            f"Unlinked CID `{cid}` from your Discord account. You can re-link it later if needed.",
             user=updated,
             reason="ok",
         )
