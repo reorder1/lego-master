@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy • lego-master</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #f59e0b;
+      --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 1.2rem; }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      margin-left: 16px;
+      font-size: 0.9rem;
+    }
+    nav a:hover, nav a.active { color: var(--accent); }
+    main {
+      max-width: 820px;
+      margin: 32px auto;
+      padding: 0 20px 48px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+    }
+    h2 { margin-top: 28px; margin-bottom: 8px; font-size: 1.15rem; color: var(--accent); }
+    h2:first-of-type { margin-top: 8px; }
+    p, li { color: #e2e8f0; font-size: 0.95rem; }
+    .meta { color: var(--muted); font-size: 0.85rem; margin-bottom: 20px; }
+    code {
+      background: #0b1220;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 0.85rem;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.82rem;
+      margin-top: 24px;
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🧱 lego-master</h1>
+    <nav>
+      <a href="/terms">Terms of Service</a>
+      <a href="/privacy" class="active">Privacy Policy</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="card">
+      <h1 style="margin:0 0 6px;">Privacy Policy</h1>
+      <div class="meta">Effective date: December 24, 2026</div>
+
+      <p>
+        This Privacy Policy explains what information the <strong>lego-master</strong> Discord bot collects, how it is used, how it is protected, and your options for managing your data.
+      </p>
+
+      <h2>1. Information We Collect</h2>
+      <p>When you verify your account or receive rewards through lego-master, we store only the data needed to operate the bot:</p>
+      <ul>
+        <li><strong>CID</strong> — your 10-digit numeric community/account identifier (loaded by server administrators).</li>
+        <li><strong>IGN</strong> — your in-game name as loaded by admins or updated by you.</li>
+        <li><strong>Discord account identifiers</strong> — your Discord User ID and username/tag when you link your CID, plus the timestamp of verification.</li>
+        <li><strong>Reward records</strong> — event/reason name, reward code(s), delivery/claim status, and timestamps.</li>
+        <li><strong>Audit logs</strong> — records of actions such as CID claims, IGN updates, unlinks/reverts, and reward issuance/claims (actor, target CID, timestamp, and summary details).</li>
+      </ul>
+      <p>
+        We do <strong>not</strong> collect your Discord password, email address, private messages unrelated to verification/commands, or payment information.
+      </p>
+
+      <h2>2. How We Use Your Information</h2>
+      <ul>
+        <li>Verify that your Discord account matches an authorized CID in the community user list.</li>
+        <li>Prevent duplicate claims or unauthorized overwriting of another user's linked CID.</li>
+        <li>Record your exact IGN for event tracking and community management.</li>
+        <li>Deliver reward codes privately to the correct verified Discord user.</li>
+        <li>Maintain an administrative audit trail for security and support.</li>
+      </ul>
+
+      <h2>3. Data Storage &amp; Security</h2>
+      <p>
+        Data is stored in a PostgreSQL database hosted on Railway. Access to the web admin dashboard is restricted by authentication, and reward codes are sent privately via Discord Direct Messages or ephemeral slash-command responses rather than posted in public channels.
+      </p>
+
+      <h2>4. Data Sharing</h2>
+      <p>
+        We do <strong>not</strong> sell, rent, or share your personal data with third parties for marketing or advertising. Your data is only accessible to designated administrators of your Discord server and processed through Discord and Railway infrastructure strictly as needed to operate the bot.
+      </p>
+
+      <h2>5. Data Retention &amp; Your Choices</h2>
+      <ul>
+        <li><strong>Update IGN</strong>: You may update your recorded IGN anytime using <code>!ign</code>, <code>/ign</code>, or the Update IGN button.</li>
+        <li><strong>Unlink your account</strong>: You may unlink your Discord account from your CID anytime using <code>!unlink</code> or <code>/unlink</code>.</li>
+        <li><strong>Data deletion</strong>: To request complete deletion of your CID record or associated logs, contact a designated administrator of your Discord server.</li>
+      </ul>
+
+      <h2>6. Changes to This Policy</h2>
+      <p>
+        This Privacy Policy may be updated as new features are added to lego-master. The effective date above will reflect the latest revision.
+      </p>
+
+      <h2>7. Contact</h2>
+      <p>
+        If you have questions or requests regarding your data, please contact the designated administrators of your Discord server.
+      </p>
+    </div>
+
+    <footer>
+      lego-master • <a href="/terms">Terms of Service</a>
+    </footer>
+  </main>
+</body>
+</html>

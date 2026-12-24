@@ -170,12 +170,20 @@ async def test_web_admin_auth_and_api(ctx):
     settings, _, service = ctx
     app = create_web_app(settings=settings, db=service.db, service=service, bot=None)
     async with TestClient(TestServer(app)) as client:
-        # /health is public
+        # /health, /terms, and /privacy are public
         resp = await client.get("/health")
         assert resp.status == 200
         health = await resp.json()
         assert health["status"] == "ok"
         assert health["database"] == "sqlite"
+
+        resp = await client.get("/terms")
+        assert resp.status == 200
+        assert "Terms of Service" in await resp.text()
+
+        resp = await client.get("/privacy")
+        assert resp.status == 200
+        assert "Privacy Policy" in await resp.text()
 
         # Protected endpoints require Basic Auth
         resp = await client.get("/api/stats")

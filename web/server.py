@@ -43,9 +43,12 @@ def _check_basic_auth(request: web.Request, settings: Settings) -> bool:
     return user_ok and pass_ok
 
 
+PUBLIC_PATHS = {"/health", "/terms", "/privacy"}
+
+
 @web.middleware
 async def auth_middleware(request: web.Request, handler: Callable) -> web.StreamResponse:
-    if request.path == "/health":
+    if request.path in PUBLIC_PATHS:
         return await handler(request)
 
     settings: Settings = request.app["settings"]
@@ -87,6 +90,8 @@ def create_web_app(
     app["bot"] = bot
 
     dashboard_path = TEMPLATES_DIR / "dashboard.html"
+    terms_path = TEMPLATES_DIR / "terms.html"
+    privacy_path = TEMPLATES_DIR / "privacy.html"
 
     async def health(request: web.Request) -> web.Response:
         bot_instance: LegoMasterBot | None = request.app["bot"]
@@ -97,6 +102,14 @@ def create_web_app(
                 "bot_ready": bool(bot_instance and bot_instance.is_ready()),
             }
         )
+
+    async def terms(request: web.Request) -> web.Response:
+        html = terms_path.read_text(encoding="utf-8")
+        return web.Response(text=html, content_type="text/html")
+
+    async def privacy(request: web.Request) -> web.Response:
+        html = privacy_path.read_text(encoding="utf-8")
+        return web.Response(text=html, content_type="text/html")
 
     async def index(request: web.Request) -> web.Response:
         html = dashboard_path.read_text(encoding="utf-8")
@@ -279,6 +292,8 @@ def create_web_app(
     app.add_routes(
         [
             web.get("/health", health),
+            web.get("/terms", terms),
+            web.get("/privacy", privacy),
             web.get("/", index),
             web.get("/api/stats", api_stats),
             web.get("/api/users", api_list_users),
