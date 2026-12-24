@@ -180,3 +180,37 @@ async def test_web_admin_auth_and_api(ctx):
         assert resp.status == 200
         rev_data = await resp.json()
         assert rev_data["user"]["discord_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_preview_and_rename_ign_during_claim(ctx):
+    _, db, service = ctx
+    await service.upsert_user("CID-77", "WrongOldIGN", actor="admin")
+
+    # Preview validates eligibility without linking
+    preview = await service.preview_cid_claim("cid-77", discord_id=777)
+    assert preview.ok
+    assert preview.user is not None
+    assert preview.user["ign"] == "WrongOldIGN"
+    assert preview.user["discord_id"] is None
+    assert await db.get_user_by_discord_id(777) is None
+
+    # Empty IGN during linking is rejected and does not link
+    bad = await service.claim_cid("CID-77", discord_id=777, discord_tag="user77", new_ign_raw="   ")
+    assert not bad.ok
+    assert bad.reason == "invalid_ign"
+    assert await db.get_user_by_discord_id(777) is None
+
+    # Claim with exact IGN records the renamed IGN and links atomically
+    res = await service.claim_cid(
+        "CID-77", discord_id=777, discord_tag="user77", new_ign_raw="  Exact_LegoIGN  "
+    )
+    assert res.ok
+    assert res.user is not None
+    assert res.user["ign"] == "Exact_LegoIGN"
+    assert res.user["discord_id"] == 777
+
+    logs = await db.list_audit_logs(limit=10)
+    actions = {l["action"] for l in logs}
+    assert {"cid_claimed", "ign_updated"}.issubset(actions)
+

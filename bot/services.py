@@ -185,7 +185,8 @@ class LegoMasterService:
                 updated_count += 1
         return {"created": created_count, "updated": updated_count, "total": len(entries)}
 
-    async def claim_cid(self, cid_raw: str, discord_id: int, discord_tag: str) -> ClaimResult:
+    async def preview_cid_claim(self, cid_raw: str, discord_id: int) -> ClaimResult:
+        """Validate whether a Discord user may claim a CID without linking it yet."""
         cid = normalize_cid(cid_raw)
         if not cid:
             return ClaimResult(False, "Please provide a valid CID.", reason="invalid_cid")
@@ -223,13 +224,52 @@ class LegoMasterService:
                 reason="cid_already_claimed",
             )
 
+        return ClaimResult(True, "CID is available to claim.", user=target, reason="ok")
+
+    async def claim_cid(
+        self,
+        cid_raw: str,
+        discord_id: int,
+        discord_tag: str,
+        new_ign_raw: str | None = None,
+    ) -> ClaimResult:
+        preview = await self.preview_cid_claim(cid_raw, discord_id)
+        if not preview.ok or preview.user is None:
+            return preview
+
+        target = preview.user
+        cid = target["cid"]
+        old_ign = target["ign"]
+        recorded_ign = old_ign
+
+        if new_ign_raw is not None:
+            cleaned = clean_ign(new_ign_raw)
+            if not cleaned:
+                return ClaimResult(False, "IGN cannot be empty.", reason="invalid_ign")
+            if len(cleaned) > MAX_IGN_LENGTH:
+                return ClaimResult(
+                    False,
+                    f"IGN cannot exceed {MAX_IGN_LENGTH} characters.",
+                    reason="ign_too_long",
+                )
+            recorded_ign = cleaned
+
         await self.db.link_discord_user(cid, discord_id, discord_tag)
+        if recorded_ign != old_ign:
+            await self.db.update_user_ign(cid, recorded_ign)
+            await self.db.log_audit(
+                action="ign_updated",
+                actor=f"{discord_tag} ({discord_id})",
+                target_cid=cid,
+                details=f"{old_ign} -> {recorded_ign} (during linking)",
+            )
+
         updated = await self.db.get_user_by_cid(cid)
         await self.db.log_audit(
             action="cid_claimed",
             actor=f"{discord_tag} ({discord_id})",
             target_cid=cid,
-            details=f"IGN={updated['ign'] if updated else target['ign']}",
+            details=f"IGN={updated['ign'] if updated else recorded_ign}",
         )
         return ClaimResult(
             True,
