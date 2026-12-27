@@ -18,6 +18,13 @@ class RewardsCog(commands.Cog, name="Rewards"):
     @commands.command(name="claim", aliases=["rewards", "codes"])
     async def claim_prefix(self, ctx: commands.Context) -> None:
         """Check if you have any available reward codes and receive them via DM."""
+        if ctx.guild is not None:
+            await ctx.send(
+                f"{ctx.author.mention} Please use `/claim` instead in server channels (or DM me `{self.bot.settings.command_prefix}claim`).",
+                delete_after=15,
+            )
+            return
+
         user, pending = await self.bot.service.get_pending_rewards_for_discord(ctx.author.id)
         if user is None:
             embed = discord.Embed(
@@ -49,17 +56,7 @@ class RewardsCog(commands.Cog, name="Rewards"):
             actor=f"{ctx.author} ({ctx.author.id})",
             mark_action="rewards_claimed",
         )
-        if ctx.guild is not None:
-            if ok:
-                await ctx.send(
-                    f"{ctx.author.mention} 🎁 Found **{len(pending)}** reward code(s)! I've sent them to your DMs."
-                )
-            else:
-                await ctx.send(
-                    f"{ctx.author.mention} You have **{len(pending)}** reward code(s) waiting, "
-                    f"but I couldn't DM you ({detail}). Please enable DMs and run `{self.bot.settings.command_prefix}claim` again."
-                )
-        elif not ok:
+        if not ok:
             await ctx.send(f"Could not deliver rewards: {detail}")
 
     @app_commands.command(name="claim", description="Check for and claim any available reward codes for your CID")

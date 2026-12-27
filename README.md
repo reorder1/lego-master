@@ -62,7 +62,7 @@ A Python (`discord.py`) Discord bot designed for **Railway** deployment with:
 | Unlink own CID | `!unlink [CID]` | `/unlink [cid]` | Allowed **only** for the Discord account that previously linked it |
 | Set game server | `!server [name or id]` | `/server <server>` | Default: **Eternal Love** (`90001`). Also supports **Memory of Faith** (`90002003`) and **Midnight Party** (`90002`) |
 | View profile | `!profile` | `/profile` | Shows CID, IGN, server, and pending reward count |
-| Claim rewards | `!claim` | `/claim` | Delivers pending codes privately with a **Redeem Code(s)** button |
+| Claim rewards | `!claim` *(DMs only)* | `/claim` | Use `/claim` in server channels; delivers pending codes privately with a **Redeem Code(s)** button |
 | Redeem gift code(s) | `!redeem <codes...>` | `/redeem <codes> [server]` | Displays the official `party.xd.com` CAPTCHA image for manual entry and logs redemption results |
 
 ### For Admins

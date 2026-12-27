@@ -396,3 +396,33 @@ async def test_edit_user_ign_server_and_cid_rename(ctx):
     logs = await db.list_audit_logs(limit=20)
     assert any(l["action"] == "user_edited" and l["target_cid"] == "1000000061" for l in logs)
 
+
+@pytest.mark.asyncio
+async def test_claim_prefix_redirects_to_slash_in_guild_channel():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from bot.cogs.rewards import RewardsCog
+
+    fake_service = SimpleNamespace(get_pending_rewards_for_discord=AsyncMock())
+    fake_bot = SimpleNamespace(
+        service=fake_service,
+        settings=SimpleNamespace(command_prefix="!"),
+    )
+    cog = RewardsCog(fake_bot)  # type: ignore[arg-type]
+
+    fake_ctx = SimpleNamespace(
+        guild=object(),
+        author=SimpleNamespace(id=123, mention="<@123>"),
+        send=AsyncMock(),
+    )
+
+    await cog.claim_prefix.callback(cog, fake_ctx)  # type: ignore[arg-type]
+
+    fake_service.get_pending_rewards_for_discord.assert_not_awaited()
+    fake_ctx.send.assert_awaited_once()
+    call_args, call_kwargs = fake_ctx.send.await_args
+    assert "/claim" in call_args[0]
+    assert call_kwargs.get("delete_after") == 15
+
+
