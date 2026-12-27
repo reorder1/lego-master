@@ -294,3 +294,105 @@ async def test_only_previous_linker_can_unlink_no_overwrite(ctx):
 
     logs = await db.list_audit_logs(limit=10)
     assert any(l["action"] == "cid_unlinked_by_owner" for l in logs)
+
+
+@pytest.mark.asyncio
+async def test_edit_user_ign_server_and_cid_rename(ctx):
+    settings, db, service = ctx
+    await service.upsert_user("1000000060", "OldName", actor="admin")
+    await service.upsert_user("1000000062", "ExistingOther", actor="admin")
+    await service.claim_cid("1000000060", discord_id=606, discord_tag="player60")
+    await service.add_rewards("1000000060", "Test Event", ["GIFT-XYZ"], created_by="admin")
+    await db.create_redemption(
+        cid="1000000060",
+        server_id="90001",
+        code="PORTAL-1",
+        status="ok",
+        portal_code=0,
+        message="Success",
+        actor="player60",
+    )
+
+    app = create_web_app(settings=settings, db=db, service=service, bot=None)
+    headers = {"Authorization": aiohttp.encode_basic_auth("admin", "secret")}
+
+    async with TestClient(TestServer(app)) as client:
+        # Requires auth
+        assert (
+            await client.put(
+                "/api/users/1000000060",
+                json={"cid": "1000000060", "ign": "NoAuth", "server_id": "90001"},
+            )
+        ).status == 401
+
+        # Edit IGN and server without changing CID
+        resp = await client.put(
+            "/api/users/1000000060",
+            headers=headers,
+            json={"cid": "1000000060", "ign": "  NewName  ", "server_id": "90002003"},
+        )
+        assert resp.status == 200
+        body = await resp.json()
+        assert body["ok"] is True
+        assert body["user"]["ign"] == "NewName"
+        assert body["user"]["server_id"] == "90002003"
+        assert body["user"]["discord_id"] == 606
+
+        # Validation error cases
+        assert (
+            await client.put(
+                "/api/users/9999999999",
+                headers=headers,
+                json={"cid": "9999999999", "ign": "Missing", "server_id": "90001"},
+            )
+        ).status == 404
+        assert (
+            await client.put(
+                "/api/users/1000000060",
+                headers=headers,
+                json={"cid": "BAD", "ign": "NewName", "server_id": "90001"},
+            )
+        ).status == 400
+        assert (
+            await client.put(
+                "/api/users/1000000060",
+                headers=headers,
+                json={"cid": "1000000060", "ign": "NewName", "server_id": "12345"},
+            )
+        ).status == 400
+        assert (
+            await client.put(
+                "/api/users/1000000060",
+                headers=headers,
+                json={"cid": "1000000062", "ign": "NewName", "server_id": "90001"},
+            )
+        ).status == 400
+
+        # Rename CID on a verified user with rewards + redemptions
+        resp = await client.put(
+            "/api/users/1000000060",
+            headers=headers,
+            json={"cid": "1000000061", "ign": "RenamedHero", "server_id": "90002"},
+        )
+        assert resp.status == 200
+        renamed = (await resp.json())["user"]
+        assert renamed["cid"] == "1000000061"
+        assert renamed["ign"] == "RenamedHero"
+        assert renamed["server_id"] == "90002"
+        assert renamed["discord_id"] == 606
+        assert renamed["discord_tag"] == "player60"
+        assert renamed["verified_at"] is not None
+
+    assert await db.get_user_by_cid("1000000060") is None
+    rewards = await db.get_pending_rewards_for_cid("1000000061")
+    assert len(rewards) == 1
+    assert rewards[0]["code"] == "GIFT-XYZ"
+
+    redemptions = await db.list_redemptions(cid="1000000061")
+    assert len(redemptions) == 1
+    assert redemptions[0]["code"] == "PORTAL-1"
+    assert redemptions[0]["ign"] == "RenamedHero"
+
+    logs = await db.list_audit_logs(limit=20)
+    assert any(l["action"] == "user_edited" and l["target_cid"] == "1000000061" for l in logs)
+

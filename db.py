@@ -291,6 +291,82 @@ class Database:
         )
         return False
 
+    async def update_user(
+        self,
+        current_cid: str,
+        new_cid: str,
+        ign: str,
+        server_id: str,
+    ) -> dict[str, Any] | None:
+        """Update a user's IGN, server, and optionally rename CID atomically without cascading deletes."""
+        existing = await self.get_user_by_cid(current_cid)
+        if existing is None:
+            return None
+
+        now = utc_now_iso()
+        if new_cid == current_cid:
+            await self.execute(
+                """
+                UPDATE users SET ign = ?, server_id = ?, updated_at = ?
+                WHERE cid = ?
+                """,
+                (ign, server_id, now, current_cid),
+            )
+            return await self.get_user_by_cid(current_cid)
+
+        if await self.get_user_by_cid(new_cid) is not None:
+            raise ValueError(f"CID '{new_cid}' already exists.")
+
+        insert_sql = """
+            INSERT INTO users (cid, ign, server_id, discord_id, discord_tag, verified_at, created_at, updated_at)
+            VALUES (?, ?, ?, NULL, ?, ?, ?, ?)
+        """
+        insert_params = (
+            new_cid,
+            ign,
+            server_id,
+            existing["discord_tag"],
+            existing["verified_at"],
+            existing["created_at"],
+            now,
+        )
+        move_rewards_sql = "UPDATE rewards SET cid = ? WHERE cid = ?"
+        move_redemptions_sql = "UPDATE redemptions SET cid = ? WHERE cid = ?"
+        delete_old_sql = "DELETE FROM users WHERE cid = ?"
+        restore_discord_sql = "UPDATE users SET discord_id = ? WHERE cid = ?"
+
+        if self.is_postgres:
+            assert self._pg_pool is not None
+            async with self._pg_pool.acquire() as conn:
+                async with conn.transaction():
+                    await conn.execute(self._to_pg_query(insert_sql), *insert_params)
+                    await conn.execute(self._to_pg_query(move_rewards_sql), new_cid, current_cid)
+                    await conn.execute(self._to_pg_query(move_redemptions_sql), new_cid, current_cid)
+                    await conn.execute(self._to_pg_query(delete_old_sql), current_cid)
+                    if existing["discord_id"] is not None:
+                        await conn.execute(
+                            self._to_pg_query(restore_discord_sql),
+                            existing["discord_id"],
+                            new_cid,
+                        )
+        else:
+            assert self._sqlite_conn is not None
+            try:
+                await self._sqlite_conn.execute(insert_sql, insert_params)
+                await self._sqlite_conn.execute(move_rewards_sql, (new_cid, current_cid))
+                await self._sqlite_conn.execute(move_redemptions_sql, (new_cid, current_cid))
+                await self._sqlite_conn.execute(delete_old_sql, (current_cid,))
+                if existing["discord_id"] is not None:
+                    await self._sqlite_conn.execute(
+                        restore_discord_sql, (existing["discord_id"], new_cid)
+                    )
+                await self._sqlite_conn.commit()
+            except Exception:
+                await self._sqlite_conn.rollback()
+                raise
+
+        return await self.get_user_by_cid(new_cid)
+
     async def delete_user(self, cid: str) -> bool:
         existing = await self.get_user_by_cid(cid)
         if existing is None:

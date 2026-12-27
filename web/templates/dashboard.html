@@ -272,6 +272,24 @@
     .badge.fail, .badge.error { color: var(--red); border-color: rgba(239,68,68,0.4); }
     a.portal-link { color: var(--accent); text-decoration: none; }
     a.portal-link:hover { text-decoration: underline; }
+    dialog.modal-dialog {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      width: min(460px, calc(100vw - 32px));
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+    dialog:modal {
+      overscroll-behavior: contain;
+    }
+    dialog::backdrop {
+      overflow: hidden;
+      overscroll-behavior: contain;
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(2px);
+    }
   </style>
 </head>
 <body>
@@ -562,6 +580,27 @@
     </section>
   </main>
 
+  <dialog id="editUserDialog" class="modal-dialog" closedby="any" aria-labelledby="editUserTitle">
+    <h1 id="editUserTitle" style="margin:0 0 8px; font-size:1.1rem;">Edit User</h1>
+    <p id="editUserMeta" class="muted" style="margin:0 0 14px;"></p>
+    <form onsubmit="submitEditUser(event)">
+      <label for="editUserCid">CID (10 digits, numbers only)</label>
+      <input id="editUserCid" type="text" inputmode="numeric" pattern="\d{10}" maxlength="10" placeholder="e.g. 1234567890" title="CID must be exactly 10 digits" required />
+      <label for="editUserIgn">IGN</label>
+      <input id="editUserIgn" type="text" maxlength="64" placeholder="In-game name" autofocus required />
+      <label for="editUserServer">Server</label>
+      <select id="editUserServer">
+        <option value="90001">Eternal Love (90001)</option>
+        <option value="90002003">Memory of Faith (90002003)</option>
+        <option value="90002">Midnight Party (90002)</option>
+      </select>
+      <div class="row" style="justify-content:flex-end; margin-top:8px;">
+        <button type="button" class="btn btn-secondary" onclick="closeEditUser()">Cancel</button>
+        <button type="submit" class="btn" id="btnEditUserSave">Save Changes</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast"></div>
 
   <script>
@@ -572,6 +611,8 @@
     };
     const DEFAULT_SERVER_ID = "90001";
     let userIgnMap = {};
+    let usersByCid = {};
+    let editingOriginalCid = null;
 
     function serverLabel(id) {
       const key = id || DEFAULT_SERVER_ID;
@@ -639,6 +680,8 @@
     async function loadUsers() {
       const q = encodeURIComponent(document.getElementById("userSearch").value.trim());
       const data = await api("/api/users?search=" + q);
+      usersByCid = {};
+      data.users.forEach(u => { usersByCid[u.cid] = u; });
       if (!q) {
         userIgnMap = {};
         data.users.forEach(u => { userIgnMap[u.cid] = u.ign; });
@@ -658,11 +701,66 @@
             <td><span class="badge ${linked ? "ok" : ""}">${linked ? "Verified" : "Unverified"}</span></td>
             <td>${linked ? `${esc(u.discord_tag || "")} <span class="muted">(${esc(u.discord_id)})</span>` : '<span class="muted">—</span>'}</td>
             <td class="row">
-              ${linked ? `<button class="btn btn-secondary btn-sm" onclick="revertUser('${esc(u.cid)}')">Revert Link</button>` : ""}
-              <button class="btn btn-danger btn-sm" onclick="deleteUser('${esc(u.cid)}')">Delete</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="openEditUser('${esc(u.cid)}')">Edit</button>
+              ${linked ? `<button type="button" class="btn btn-secondary btn-sm" onclick="revertUser('${esc(u.cid)}')">Revert Link</button>` : ""}
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteUser('${esc(u.cid)}')">Delete</button>
             </td>
           </tr>`;
       }).join("");
+    }
+
+    function openEditUser(cid) {
+      const u = usersByCid[cid];
+      if (!u) return showToast(`User ${cid} not found.`, true);
+      editingOriginalCid = u.cid;
+      document.getElementById("editUserCid").value = u.cid;
+      document.getElementById("editUserIgn").value = u.ign;
+      document.getElementById("editUserServer").value = u.server_id || DEFAULT_SERVER_ID;
+      const linked = u.discord_id !== null && u.discord_id !== undefined;
+      document.getElementById("editUserMeta").textContent = linked
+        ? `Verified • Linked to ${u.discord_tag || ""} (${u.discord_id}). Changing CID preserves the link, rewards, and redemption history.`
+        : "Unverified • Changing CID preserves rewards and redemption history.";
+      document.getElementById("editUserDialog").showModal();
+    }
+
+    function closeEditUser() {
+      document.getElementById("editUserDialog").close();
+    }
+
+    if (!("closedBy" in HTMLDialogElement.prototype)) {
+      const editDlg = document.getElementById("editUserDialog");
+      const isOutside = (e, dlg) => {
+        const r = dlg.getBoundingClientRect();
+        return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+      };
+      let pressedOutside = false;
+      editDlg.addEventListener("pointerdown", (e) => { pressedOutside = isOutside(e, editDlg); });
+      editDlg.addEventListener("pointerup", (e) => { if (pressedOutside && isOutside(e, editDlg)) editDlg.close(); });
+    }
+
+    async function submitEditUser(e) {
+      e.preventDefault();
+      if (!editingOriginalCid) return;
+      const saveBtn = document.getElementById("btnEditUserSave");
+      saveBtn.disabled = true;
+      try {
+        const payload = {
+          cid: document.getElementById("editUserCid").value.trim(),
+          ign: document.getElementById("editUserIgn").value.trim(),
+          server_id: document.getElementById("editUserServer").value || DEFAULT_SERVER_ID,
+        };
+        const res = await api(`/api/users/${encodeURIComponent(editingOriginalCid)}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        closeEditUser();
+        showToast(`Updated ${res.user.cid} → ${res.user.ign}`);
+        refreshAll();
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        saveBtn.disabled = false;
+      }
     }
 
     async function submitUser(e) {

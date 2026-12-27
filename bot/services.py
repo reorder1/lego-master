@@ -188,6 +188,62 @@ class LegoMasterService:
         )
         return created, user
 
+    async def edit_user(
+        self,
+        current_cid_raw: str,
+        ign_raw: str,
+        actor: str,
+        new_cid_raw: str | None = None,
+        server_id_raw: str | None = None,
+    ) -> dict[str, Any]:
+        from bot.redeemer import DEFAULT_SERVER_ID, get_server_name, resolve_server_id
+
+        current_cid = normalize_cid(current_cid_raw)
+        existing = await self.db.get_user_by_cid(current_cid)
+        if existing is None:
+            raise LookupError(f"CID '{current_cid}' not found.")
+
+        if new_cid_raw is not None and str(new_cid_raw).strip():
+            new_cid = normalize_cid(str(new_cid_raw))
+        else:
+            new_cid = current_cid
+        if not is_valid_cid(new_cid):
+            raise ValueError(CID_FORMAT_ERROR)
+
+        ign = clean_ign(ign_raw)
+        if not ign:
+            raise ValueError("IGN cannot be empty.")
+        if len(ign) > MAX_IGN_LENGTH:
+            raise ValueError(f"IGN cannot exceed {MAX_IGN_LENGTH} characters.")
+
+        if server_id_raw is not None and str(server_id_raw).strip():
+            server_id = resolve_server_id(str(server_id_raw))
+        else:
+            server_id = existing.get("server_id") or DEFAULT_SERVER_ID
+
+        if new_cid != current_cid and await self.db.get_user_by_cid(new_cid) is not None:
+            raise ValueError(f"CID '{new_cid}' already exists.")
+
+        updated = await self.db.update_user(current_cid, new_cid, ign, server_id)
+        assert updated is not None
+
+        changes: list[str] = []
+        if new_cid != current_cid:
+            changes.append(f"CID: {current_cid} -> {new_cid}")
+        if ign != existing["ign"]:
+            changes.append(f"IGN: {existing['ign']} -> {ign}")
+        old_server = existing.get("server_id") or DEFAULT_SERVER_ID
+        if server_id != old_server:
+            changes.append(f"server: {old_server} -> {server_id} ({get_server_name(server_id)})")
+
+        await self.db.log_audit(
+            action="user_edited",
+            actor=actor,
+            target_cid=new_cid,
+            details=", ".join(changes) or "no changes",
+        )
+        return updated
+
     async def bulk_upsert_users(
         self, entries: list[tuple[str, str]], actor: str
     ) -> dict[str, Any]:

@@ -161,6 +161,25 @@ def create_web_app(
             return _json_error(str(exc))
         return web.json_response({"ok": True, "created": created, "user": user})
 
+    async def api_edit_user(request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except Exception:
+            return _json_error("Invalid JSON body.")
+        try:
+            user = await service.edit_user(
+                current_cid_raw=request.match_info["cid"],
+                new_cid_raw=body.get("cid"),
+                ign_raw=str(body.get("ign", "")),
+                server_id_raw=body.get("server_id"),
+                actor=f"web:{settings.admin_username}",
+            )
+        except LookupError as exc:
+            return _json_error(str(exc), status=404)
+        except ValueError as exc:
+            return _json_error(str(exc), status=400)
+        return web.json_response({"ok": True, "user": user})
+
     async def api_bulk_users(request: web.Request) -> web.Response:
         try:
             body = await request.json()
@@ -387,6 +406,7 @@ def create_web_app(
             web.get("/api/stats", api_stats),
             web.get("/api/users", api_list_users),
             web.post("/api/users", api_upsert_user),
+            web.put("/api/users/{cid}", api_edit_user),
             web.post("/api/users/bulk", api_bulk_users),
             web.post("/api/users/{cid}/revert", api_revert_user),
             web.delete("/api/users/{cid}", api_delete_user),
