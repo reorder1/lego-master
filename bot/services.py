@@ -393,6 +393,40 @@ class LegoMasterService:
             reason="ok",
         )
 
+    async def update_server_for_discord(
+        self, discord_id: int, server_raw: str, actor: str
+    ) -> ClaimResult:
+        from bot.redeemer import get_server_name, resolve_server_id
+
+        user = await self.db.get_user_by_discord_id(discord_id)
+        if user is None:
+            return ClaimResult(
+                False,
+                "You haven't verified a CID yet. Message the bot with your CID first.",
+                reason="not_linked",
+            )
+        try:
+            server_id = resolve_server_id(server_raw)
+        except ValueError as exc:
+            return ClaimResult(False, str(exc), reason="invalid_server")
+
+        old_server = user.get("server_id") or "90001"
+        await self.db.update_user_server(user["cid"], server_id)
+        updated = await self.db.get_user_by_cid(user["cid"])
+        server_name = get_server_name(server_id)
+        await self.db.log_audit(
+            action="server_updated",
+            actor=actor,
+            target_cid=user["cid"],
+            details=f"{old_server} -> {server_id} ({server_name})",
+        )
+        return ClaimResult(
+            True,
+            f"Updated your server for CID `{user['cid']}` to **{server_name}** (`{server_id}`).",
+            user=updated,
+            reason="ok",
+        )
+
     async def revert_cid_link(self, cid_raw: str, actor: str) -> ClaimResult:
         cid = normalize_cid(cid_raw)
         user = await self.db.get_user_by_cid(cid)

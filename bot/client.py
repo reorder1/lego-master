@@ -8,6 +8,7 @@ from typing import Any
 import discord
 from discord.ext import commands
 
+from bot.redeemer import RedeemerManager
 from bot.services import LegoMasterService, group_rewards_by_event
 from config import Settings
 from db import Database
@@ -46,7 +47,13 @@ def build_rewards_embed(
 class LegoMasterBot(commands.Bot):
     """Discord bot combining CID verification, code rewards, and shared DB service."""
 
-    def __init__(self, settings: Settings, db: Database, service: LegoMasterService) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        db: Database,
+        service: LegoMasterService,
+        redeemer: RedeemerManager | None = None,
+    ) -> None:
         intents = discord.Intents.default()
         intents.message_content = True
         intents.members = True
@@ -59,6 +66,7 @@ class LegoMasterBot(commands.Bot):
         self.settings = settings
         self.db = db
         self.service = service
+        self.redeemer = redeemer if redeemer is not None else RedeemerManager(db)
 
     def is_admin_user(self, user: discord.abc.User, guild: discord.Guild | None = None) -> bool:
         """Check if a Discord user is configured as an admin or has Manage Guild/Administrator permission."""
@@ -74,6 +82,7 @@ class LegoMasterBot(commands.Bot):
         await self.load_extension("bot.cogs.verification")
         await self.load_extension("bot.cogs.rewards")
         await self.load_extension("bot.cogs.admin")
+        await self.load_extension("bot.cogs.redeemer")
 
         if self.settings.guild_id:
             guild = discord.Object(id=self.settings.guild_id)
@@ -155,9 +164,20 @@ class LegoMasterBot(commands.Bot):
             chunk_title = title if idx == 0 else f"{title} (cont.)"
             embeds.append(build_rewards_embed(cid, ign, chunk_rewards, title=chunk_title))
 
+        from bot.cogs.redeemer import ClaimRedeemButtonView
+
+        redeem_view = ClaimRedeemButtonView(
+            bot=self,
+            owner_id=discord_id,
+            codes=[str(r["code"]) for r in rewards],
+        )
+
         try:
-            for embed in embeds:
-                await user.send(embed=embed)
+            for idx, embed in enumerate(embeds):
+                if idx == len(embeds) - 1:
+                    await user.send(embed=embed, view=redeem_view)
+                else:
+                    await user.send(embed=embed)
         except discord.Forbidden:
             return False, "DMs are disabled for this user."
         except discord.HTTPException as exc:

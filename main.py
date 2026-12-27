@@ -10,6 +10,7 @@ import sys
 from aiohttp import web
 
 from bot.client import LegoMasterBot
+from bot.redeemer import RedeemerManager
 from bot.services import LegoMasterService
 from config import load_settings
 from db import Database
@@ -27,10 +28,11 @@ async def run() -> None:
     db = Database(settings)
     await db.connect()
     service = LegoMasterService(db)
+    redeemer = RedeemerManager(db)
 
     bot: LegoMasterBot | None = None
     if settings.discord_token:
-        bot = LegoMasterBot(settings=settings, db=db, service=service)
+        bot = LegoMasterBot(settings=settings, db=db, service=service, redeemer=redeemer)
     else:
         logger.warning(
             "DISCORD_TOKEN is not set. Running web admin dashboard only until DISCORD_TOKEN is configured."
@@ -38,7 +40,7 @@ async def run() -> None:
 
     runner: web.AppRunner | None = None
     if settings.enable_web_admin:
-        app = create_web_app(settings=settings, db=db, service=service, bot=bot)
+        app = create_web_app(settings=settings, db=db, service=service, bot=bot, redeemer=redeemer)
         runner = web.AppRunner(app)
         await runner.setup()
         site = web.TCPSite(runner, host="0.0.0.0", port=settings.port)

@@ -386,9 +386,13 @@ class VerificationCog(commands.Cog, name="Verification"):
             )
             return embed, None
 
+        from bot.redeemer import DEFAULT_SERVER_ID, get_server_name
+
+        server_name = get_server_name(user.get("server_id") or DEFAULT_SERVER_ID)
         embed = discord.Embed(title="Your Profile", color=discord.Color.blurple())
         embed.add_field(name="CID", value=f"`{user['cid']}`", inline=True)
         embed.add_field(name="IGN", value=f"**{user['ign']}**", inline=True)
+        embed.add_field(name="Server", value=server_name, inline=True)
         embed.add_field(name="Pending Rewards", value=f"{len(pending)} code(s)", inline=True)
         if user.get("verified_at"):
             embed.set_footer(text=f"Verified at {user['verified_at']}")

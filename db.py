@@ -26,6 +26,7 @@ POSTGRES_SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     cid TEXT PRIMARY KEY,
     ign TEXT NOT NULL,
+    server_id TEXT NOT NULL DEFAULT '90001',
     discord_id BIGINT UNIQUE,
     discord_tag TEXT,
     verified_at TEXT,
@@ -47,6 +48,20 @@ CREATE TABLE IF NOT EXISTS rewards (
 
 CREATE INDEX IF NOT EXISTS idx_rewards_cid_status ON rewards(cid, status);
 
+CREATE TABLE IF NOT EXISTS redemptions (
+    id SERIAL PRIMARY KEY,
+    cid TEXT NOT NULL,
+    server_id TEXT NOT NULL,
+    code TEXT NOT NULL,
+    status TEXT NOT NULL,
+    portal_code INTEGER,
+    message TEXT,
+    actor TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_redemptions_cid_code ON redemptions(cid, code);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id SERIAL PRIMARY KEY,
     action TEXT NOT NULL,
@@ -61,6 +76,7 @@ SQLITE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     cid TEXT PRIMARY KEY,
     ign TEXT NOT NULL,
+    server_id TEXT NOT NULL DEFAULT '90001',
     discord_id INTEGER UNIQUE,
     discord_tag TEXT,
     verified_at TEXT,
@@ -81,6 +97,20 @@ CREATE TABLE IF NOT EXISTS rewards (
 );
 
 CREATE INDEX IF NOT EXISTS idx_rewards_cid_status ON rewards(cid, status);
+
+CREATE TABLE IF NOT EXISTS redemptions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cid TEXT NOT NULL,
+    server_id TEXT NOT NULL,
+    code TEXT NOT NULL,
+    status TEXT NOT NULL,
+    portal_code INTEGER,
+    message TEXT,
+    actor TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_redemptions_cid_code ON redemptions(cid, code);
 
 CREATE TABLE IF NOT EXISTS audit_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -115,6 +145,9 @@ class Database:
             self._pg_pool = await asyncpg.create_pool(url, min_size=1, max_size=5)
             async with self._pg_pool.acquire() as conn:
                 await conn.execute(POSTGRES_SCHEMA)
+                await conn.execute(
+                    "ALTER TABLE users ADD COLUMN IF NOT EXISTS server_id TEXT NOT NULL DEFAULT '90001';"
+                )
             logger.info("PostgreSQL database initialized.")
         else:
             self.settings.ensure_sqlite_dir()
@@ -123,6 +156,12 @@ class Database:
             self._sqlite_conn.row_factory = aiosqlite.Row
             await self._sqlite_conn.execute("PRAGMA foreign_keys = ON;")
             await self._sqlite_conn.executescript(SQLITE_SCHEMA)
+            async with self._sqlite_conn.execute("PRAGMA table_info(users);") as cursor:
+                columns = {str(row["name"]) for row in await cursor.fetchall()}
+            if "server_id" not in columns:
+                await self._sqlite_conn.execute(
+                    "ALTER TABLE users ADD COLUMN server_id TEXT NOT NULL DEFAULT '90001';"
+                )
             await self._sqlite_conn.commit()
             logger.info("SQLite database initialized.")
 
@@ -344,6 +383,13 @@ class Database:
             (ign, now, cid),
         )
 
+    async def update_user_server(self, cid: str, server_id: str) -> None:
+        now = utc_now_iso()
+        await self.execute(
+            "UPDATE users SET server_id = ?, updated_at = ? WHERE cid = ?",
+            (server_id, now, cid),
+        )
+
     # ------------------------------------------------------------------
     # Rewards (codes per CID + event)
     # ------------------------------------------------------------------
@@ -444,6 +490,68 @@ class Database:
         await self.execute("DELETE FROM rewards WHERE id = ?", (reward_id,))
         return True
 
+    # ------------------------------------------------------------------
+    # Redemptions (official portal submissions)
+    # ------------------------------------------------------------------
+
+    async def create_redemption(
+        self,
+        cid: str,
+        server_id: str,
+        code: str,
+        status: str,
+        portal_code: int | None,
+        message: str,
+        actor: str,
+    ) -> dict[str, Any]:
+        now = utc_now_iso()
+        redemption_id = await self.execute_returning_id(
+            """
+            INSERT INTO redemptions (cid, server_id, code, status, portal_code, message, actor, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (cid, server_id, code, status, portal_code, message, actor, now),
+        )
+        row = await self.fetch_one("SELECT * FROM redemptions WHERE id = ?", (redemption_id,))
+        assert row is not None
+        return row
+
+    async def list_redemptions(
+        self,
+        cid: str | None = None,
+        status: str | None = None,
+        search: str = "",
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if cid:
+            clauses.append("r.cid = ?")
+            params.append(cid)
+        if status and status in {"ok", "skip", "captcha", "fail", "error"}:
+            clauses.append("r.status = ?")
+            params.append(status)
+        if search.strip():
+            pattern = f"%{search.strip()}%"
+            clauses.append(
+                "(UPPER(r.cid) LIKE UPPER(?) OR UPPER(r.code) LIKE UPPER(?) OR COALESCE(UPPER(u.ign), '') LIKE UPPER(?) OR COALESCE(UPPER(r.message), '') LIKE UPPER(?))"
+            )
+            params.extend([pattern, pattern, pattern, pattern])
+
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(limit)
+        return await self.fetch_all(
+            f"""
+            SELECT r.*, u.ign
+            FROM redemptions r
+            LEFT JOIN users u ON u.cid = r.cid
+            {where}
+            ORDER BY r.id DESC
+            LIMIT ?
+            """,
+            tuple(params),
+        )
+
     async def get_stats(self) -> dict[str, Any]:
         total_users = await self.fetch_one("SELECT COUNT(*) AS count FROM users")
         linked_users = await self.fetch_one(
@@ -455,6 +563,9 @@ class Database:
         claimed_rewards = await self.fetch_one(
             "SELECT COUNT(*) AS count FROM rewards WHERE status = 'claimed'"
         )
+        redeemed_rows = await self.fetch_one(
+            "SELECT COUNT(*) AS count FROM redemptions WHERE status = 'ok'"
+        )
         return {
             "total_users": int(total_users["count"]) if total_users else 0,
             "linked_users": int(linked_users["count"]) if linked_users else 0,
@@ -464,5 +575,6 @@ class Database:
             ),
             "pending_rewards": int(pending_rewards["count"]) if pending_rewards else 0,
             "claimed_rewards": int(claimed_rewards["count"]) if claimed_rewards else 0,
+            "redeemed_count": int(redeemed_rows["count"]) if redeemed_rows else 0,
             "database": self.backend_name,
         }

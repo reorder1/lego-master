@@ -11,6 +11,13 @@ from typing import Any, Callable
 from aiohttp import web
 
 from bot.client import LegoMasterBot
+from bot.redeemer import (
+    DEFAULT_SERVER_ID,
+    OFFICIAL_PORTAL_URL,
+    SERVERS,
+    RedeemerManager,
+    RedeemerNetworkError,
+)
 from bot.services import (
     LegoMasterService,
     normalize_cid,
@@ -83,12 +90,14 @@ def create_web_app(
     db: Database,
     service: LegoMasterService,
     bot: LegoMasterBot | None = None,
+    redeemer: RedeemerManager | None = None,
 ) -> web.Application:
     app = web.Application(middlewares=[auth_middleware], client_max_size=10 * 1024 * 1024)
     app["settings"] = settings
     app["db"] = db
     app["service"] = service
     app["bot"] = bot
+    app["redeemer"] = redeemer if redeemer is not None else RedeemerManager(db)
 
     dashboard_path = TEMPLATES_DIR / "dashboard.html"
     terms_path = TEMPLATES_DIR / "terms.html"
@@ -291,6 +300,74 @@ def create_web_app(
         return web.json_response({"ok": True})
 
     # ------------------------------------------------------------------
+    # Redeemer API (human-solved CAPTCHA)
+    # ------------------------------------------------------------------
+
+    async def api_redeem_servers(request: web.Request) -> web.Response:
+        return web.json_response(
+            {
+                "default": DEFAULT_SERVER_ID,
+                "portal_url": OFFICIAL_PORTAL_URL,
+                "servers": [{"id": sid, "name": name} for sid, name in SERVERS.items()],
+            }
+        )
+
+    async def api_redeem_captcha(request: web.Request) -> web.Response:
+        redeemer_inst: RedeemerManager = request.app["redeemer"]
+        try:
+            challenge = await redeemer_inst.create_challenge(
+                owner_key=f"web:{settings.admin_username}"
+            )
+        except RedeemerNetworkError as exc:
+            return _json_error(str(exc), status=502)
+        b64 = base64.b64encode(challenge.image_bytes).decode("ascii")
+        return web.json_response(
+            {
+                "ok": True,
+                "challenge_id": challenge.challenge_id,
+                "image_data_url": f"data:{challenge.content_type};base64,{b64}",
+            }
+        )
+
+    async def api_redeem_submit(request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except Exception:
+            return _json_error("Invalid JSON body.")
+
+        redeemer_inst: RedeemerManager = request.app["redeemer"]
+        try:
+            result = await redeemer_inst.submit_challenge(
+                challenge_id=str(body.get("challenge_id", "")),
+                owner_key=f"web:{settings.admin_username}",
+                cid_raw=str(body.get("cid", "")),
+                server_id_raw=body.get("server_id"),
+                code_raw=str(body.get("code", "")),
+                captcha_raw=str(body.get("captcha", "")),
+                actor=f"web:{settings.admin_username}",
+            )
+        except ValueError as exc:
+            return _json_error(str(exc), status=400)
+
+        return web.json_response(
+            {
+                "ok": result.ok,
+                "status": result.status,
+                "portal_code": result.portal_code,
+                "message": result.message,
+                "cid": result.cid,
+                "code": result.code,
+                "server_id": result.server_id,
+            }
+        )
+
+    async def api_list_redemptions(request: web.Request) -> web.Response:
+        status = request.query.get("status") or None
+        search = request.query.get("search", "")
+        redemptions = await db.list_redemptions(status=status, search=search, limit=200)
+        return web.json_response({"redemptions": redemptions})
+
+    # ------------------------------------------------------------------
     # Audit API
     # ------------------------------------------------------------------
 
@@ -318,6 +395,10 @@ def create_web_app(
             web.post("/api/rewards/bulk", api_bulk_rewards),
             web.post("/api/rewards/send-pending", api_send_pending_rewards),
             web.delete("/api/rewards/{reward_id}", api_delete_reward),
+            web.get("/api/redeem/servers", api_redeem_servers),
+            web.post("/api/redeem/captcha", api_redeem_captcha),
+            web.post("/api/redeem/submit", api_redeem_submit),
+            web.get("/api/redemptions", api_list_redemptions),
             web.get("/api/audit", api_audit_logs),
         ]
     )

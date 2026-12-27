@@ -190,6 +190,88 @@
     .muted { color: var(--muted); font-size: 0.82rem; }
     .checkbox-row { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 0.88rem; color: var(--text); }
     .checkbox-row input { width: auto; margin: 0; }
+    .redeem-progress { height: 8px; background: #0b1220; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; margin: 12px 0 16px; }
+    .redeem-progress-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.25s ease; }
+    .captcha-panel {
+      background: #0b1220;
+      border: 1px solid var(--accent);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 16px;
+      display: none;
+    }
+    .captcha-panel.active { display: block; }
+    .captcha-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 10px; }
+    .captcha-img-wrap {
+      background: #fff;
+      border-radius: 8px;
+      padding: 6px;
+      min-width: 140px;
+      min-height: 50px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .captcha-img-wrap img { max-height: 60px; display: block; }
+    .captcha-notice {
+      color: var(--accent);
+      background: rgba(245,158,11,0.12);
+      border: 1px solid rgba(245,158,11,0.35);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.86rem;
+      margin-top: 10px;
+      display: none;
+    }
+    .captcha-notice.show { display: block; }
+    .pid-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+    .pid-card { background: #0b1220; border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .pid-card.has-fail { border-color: var(--red); }
+    .pid-head { display: flex; justify-content: space-between; align-items: center; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.85rem; color: var(--accent); margin-bottom: 8px; }
+    .pid-head .cnt { font-size: 0.74rem; color: var(--muted); }
+    .code-row { display: flex; align-items: center; gap: 6px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 0.8rem; padding: 2px 4px; }
+    .code-row .mark { width: 16px; text-align: center; flex-shrink: 0; }
+    .code-row.ok .code, .code-row.ok .mark { color: var(--green); }
+    .code-row.skip .code, .code-row.skip .mark { color: var(--accent); }
+    .code-row.fail .code, .code-row.fail .mark { color: var(--red); }
+    .code-row.active { background: rgba(59,130,246,0.16); border-radius: 4px; }
+    .code-row.active .code, .code-row.active .mark { color: #60a5fa; }
+    .code-row.pending .code, .code-row.pending .mark { color: #64748b; }
+    .code-row .note { font-size: 0.72rem; color: var(--muted); }
+    .redeem-log {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      max-height: 220px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 0.8rem;
+    }
+    .log-line { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid rgba(51,65,85,0.4); }
+    .fail-box {
+      background: rgba(239,68,68,0.08);
+      border: 1px solid rgba(239,68,68,0.45);
+      border-radius: var(--radius);
+      padding: 14px;
+      margin-top: 16px;
+      display: none;
+    }
+    .fail-box pre {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      overflow-x: auto;
+      font-size: 0.8rem;
+      margin: 8px 0 10px;
+    }
+    .badge.skip { color: var(--accent); border-color: rgba(245,158,11,0.4); }
+    .badge.captcha { color: #c084fc; border-color: rgba(192,132,252,0.4); }
+    .badge.fail, .badge.error { color: var(--red); border-color: rgba(239,68,68,0.4); }
+    a.portal-link { color: var(--accent); text-decoration: none; }
+    a.portal-link:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
@@ -209,11 +291,13 @@
       <div class="stat-card"><div class="label">Unverified</div><div class="value" id="statUnlinkedUsers" style="color:var(--muted)">-</div></div>
       <div class="stat-card"><div class="label">Pending Codes</div><div class="value" id="statPendingRewards" style="color:var(--accent)">-</div></div>
       <div class="stat-card"><div class="label">Claimed Codes</div><div class="value" id="statClaimedRewards" style="color:var(--blue)">-</div></div>
+      <div class="stat-card"><div class="label">Redeemed</div><div class="value" id="statRedeemed" style="color:var(--green)">-</div></div>
     </div>
 
     <div class="tabs">
       <button class="tab-btn active" onclick="switchTab('users', this)">Users (CID & IGN)</button>
       <button class="tab-btn" onclick="switchTab('rewards', this)">Code Rewards</button>
+      <button class="tab-btn" onclick="switchTab('redeemer', this)">⚔️ Code Redeemer</button>
       <button class="tab-btn" onclick="switchTab('audit', this)">Audit Log</button>
     </div>
 
@@ -250,6 +334,7 @@
               <tr>
                 <th>CID</th>
                 <th>IGN</th>
+                <th>Server</th>
                 <th>Status</th>
                 <th>Discord User</th>
                 <th>Actions</th>
@@ -325,6 +410,136 @@
       </div>
     </section>
 
+    <!-- REDEEMER TAB -->
+    <section id="tab-redeemer" class="tab-panel">
+      <div class="stats-grid" style="margin-bottom:16px;">
+        <div class="stat-card"><div class="label">IDs</div><div class="value" id="rStatIds">0</div></div>
+        <div class="stat-card"><div class="label">Codes</div><div class="value" id="rStatCodes">0</div></div>
+        <div class="stat-card"><div class="label">Total</div><div class="value" id="rStatTotal">0</div></div>
+        <div class="stat-card"><div class="label">Succeeded</div><div class="value" id="rStatSuccess" style="color:var(--green)">0</div></div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between; margin-bottom:10px;">
+          <h2 style="margin:0">⚔️ Assisted Gift Code Redeemer (Manual CAPTCHA)</h2>
+          <a class="portal-link" href="https://party.xd.com/event/2021feba" target="_blank" rel="noopener">Official Portal ↗</a>
+        </div>
+        <p class="muted" style="margin-top:0">
+          Each submission shows the official verification image from <code>party.xd.com</code> — type the code manually and press <strong>Enter</strong> to submit and advance to the next pair.
+        </p>
+
+        <div class="grid-2">
+          <div>
+            <div class="row" style="justify-content:space-between; margin-bottom:4px;">
+              <label for="redeemIds" style="margin:0">Player IDs (10-digit CID, 1 per line)</label>
+              <div class="row" style="gap:6px;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="loadCidsIntoRedeemer(true)">Load Verified CIDs</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="loadCidsIntoRedeemer(false)">Load All CIDs</button>
+              </div>
+            </div>
+            <textarea id="redeemIds" rows="7" placeholder="4298118914&#10;1234567890" oninput="updateRedeemerCounts()"></textarea>
+          </div>
+          <div>
+            <label for="redeemCodes">Gift Codes (1 per line)</label>
+            <textarea id="redeemCodes" rows="7" placeholder="WZGPTFWW&#10;ABCD1234" oninput="updateRedeemerCounts()"></textarea>
+          </div>
+        </div>
+
+        <div class="row" style="justify-content:space-between; margin-top:4px;">
+          <div style="min-width:240px; flex:1; max-width:340px;">
+            <label for="redeemServer">Server</label>
+            <select id="redeemServer" style="margin:0">
+              <option value="90001" selected>Eternal Love (90001)</option>
+              <option value="90002003">Memory of Faith (90002003)</option>
+              <option value="90002">Midnight Party (90002)</option>
+            </select>
+          </div>
+          <div class="row" style="margin-top:18px;">
+            <button type="button" class="btn" id="btnRedeemStart" onclick="startRedeemQueue()">Start Assisted Queue</button>
+            <button type="button" class="btn btn-danger" id="btnRedeemStop" onclick="stopRedeemQueue()" style="display:none;">Stop</button>
+          </div>
+        </div>
+
+        <div class="redeem-progress"><div class="redeem-progress-fill" id="redeemProgress"></div></div>
+
+        <div id="captchaPanel" class="captcha-panel">
+          <div class="row" style="justify-content:space-between;">
+            <div>
+              <strong>Now Redeeming (<span id="capIndex">0/0</span>):</strong>
+              CID <code id="capCid">—</code>
+              <span id="capIgn" class="muted"></span>
+              • Code <code id="capCode">—</code>
+            </div>
+            <span class="badge warn" id="capServer">—</span>
+          </div>
+          <div id="captchaNotice" class="captcha-notice"></div>
+          <form onsubmit="submitRedeemStep(event)" class="captcha-row">
+            <div class="captcha-img-wrap" onclick="refreshRedeemCaptcha()" title="Click to refresh CAPTCHA image">
+              <img id="captchaImg" alt="Verification Code" />
+            </div>
+            <div style="flex:1; min-width:220px;">
+              <label for="redeemCaptchaInput">Verification Code (type characters from image &amp; press Enter)</label>
+              <input id="redeemCaptchaInput" type="text" autocomplete="off" placeholder="Enter CAPTCHA text" style="margin:0; font-size:1rem; letter-spacing:0.08em;" />
+            </div>
+            <div class="row" style="margin-top:18px;">
+              <button type="submit" class="btn" id="btnCapSubmit">Submit</button>
+              <button type="button" class="btn btn-secondary" onclick="refreshRedeemCaptcha()">Refresh CAPTCHA</button>
+              <button type="button" class="btn btn-secondary" onclick="skipRedeemStep()">Skip</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="redeem-log" id="redeemLog">
+          <div class="muted" style="text-align:center; padding:12px;">Enter Player IDs and Gift Codes, then click Start Assisted Queue.</div>
+        </div>
+
+        <div id="redeemPidSummary" style="display:none; margin-top:16px;">
+          <h2 style="font-size:0.95rem; margin:0 0 10px;">Status by Player ID</h2>
+          <div id="redeemPidGrid" class="pid-grid"></div>
+        </div>
+
+        <div id="redeemFailBox" class="fail-box">
+          <div style="color:var(--red); font-weight:700; font-size:0.9rem;" id="redeemFailHead">Failed items</div>
+          <pre id="redeemFailPre"></pre>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnCopyFailed" onclick="copyFailedRedemptions()">Copy Failed ID + Code</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between; margin-bottom:12px;">
+          <h2 style="margin:0">Recent Redemption History</h2>
+          <div class="row">
+            <select id="redemptionStatusFilter" style="width:auto; margin:0" onchange="loadRedemptions()">
+              <option value="">All Status</option>
+              <option value="ok">Succeeded</option>
+              <option value="skip">Already Claimed</option>
+              <option value="captcha">CAPTCHA Retry</option>
+              <option value="fail">Failed</option>
+              <option value="error">Error</option>
+            </select>
+            <input id="redemptionSearch" type="text" placeholder="Search CID, code, IGN…" style="width:220px; margin:0" oninput="loadRedemptions()" />
+            <button type="button" class="btn btn-secondary btn-sm" onclick="loadRedemptions()">Refresh</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time (UTC)</th>
+                <th>CID</th>
+                <th>IGN</th>
+                <th>Server</th>
+                <th>Code</th>
+                <th>Status</th>
+                <th>Message</th>
+              </tr>
+            </thead>
+            <tbody id="redemptionsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <!-- AUDIT TAB -->
     <section id="tab-audit" class="tab-panel">
       <div class="card">
@@ -350,6 +565,19 @@
   <div id="toast" class="toast"></div>
 
   <script>
+    const SERVER_MAP = {
+      "90001": "Eternal Love",
+      "90002003": "Memory of Faith",
+      "90002": "Midnight Party",
+    };
+    const DEFAULT_SERVER_ID = "90001";
+    let userIgnMap = {};
+
+    function serverLabel(id) {
+      const key = id || DEFAULT_SERVER_ID;
+      return SERVER_MAP[key] || key;
+    }
+
     function esc(str) {
       return String(str ?? "").replace(/[&<>"']/g, s => ({
         "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -370,6 +598,10 @@
       btn.classList.add("active");
       document.getElementById("tab-" + name).classList.add("active");
       if (name === "audit") loadAudit();
+      if (name === "redeemer") {
+        updateRedeemerCounts();
+        loadRedemptions();
+      }
     }
 
     function loadFileIntoTextarea(input, targetId) {
@@ -397,6 +629,7 @@
       document.getElementById("statUnlinkedUsers").textContent = s.unlinked_users;
       document.getElementById("statPendingRewards").textContent = s.pending_rewards;
       document.getElementById("statClaimedRewards").textContent = s.claimed_rewards;
+      document.getElementById("statRedeemed").textContent = s.redeemed_count ?? 0;
       document.getElementById("dbStatus").textContent = "DB: " + s.database;
       const botEl = document.getElementById("botStatus");
       botEl.textContent = s.bot_ready ? "Bot: Online" : "Bot: Offline";
@@ -406,9 +639,13 @@
     async function loadUsers() {
       const q = encodeURIComponent(document.getElementById("userSearch").value.trim());
       const data = await api("/api/users?search=" + q);
+      if (!q) {
+        userIgnMap = {};
+        data.users.forEach(u => { userIgnMap[u.cid] = u.ign; });
+      }
       const tbody = document.getElementById("usersBody");
       if (!data.users.length) {
-        tbody.innerHTML = '<tr><td colspan="5" class="muted">No users found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="muted">No users found.</td></tr>';
         return;
       }
       tbody.innerHTML = data.users.map(u => {
@@ -417,6 +654,7 @@
           <tr>
             <td><code>${esc(u.cid)}</code></td>
             <td>${esc(u.ign)}</td>
+            <td>${esc(serverLabel(u.server_id))}</td>
             <td><span class="badge ${linked ? "ok" : ""}">${linked ? "Verified" : "Unverified"}</span></td>
             <td>${linked ? `${esc(u.discord_tag || "")} <span class="muted">(${esc(u.discord_id)})</span>` : '<span class="muted">—</span>'}</td>
             <td class="row">
@@ -573,6 +811,360 @@
           <td>${l.target_cid ? `<code>${esc(l.target_cid)}</code>` : "—"}</td>
           <td class="muted">${esc(l.details || "")}</td>
         </tr>`).join("");
+    }
+
+    // ------------------------------------------------------------------
+    // Assisted Code Redeemer (human-solved CAPTCHA)
+    // ------------------------------------------------------------------
+
+    let redeemState = {
+      running: false,
+      ids: [],
+      codes: [],
+      serverId: DEFAULT_SERVER_ID,
+      queue: [],
+      idx: 0,
+      challengeId: null,
+      success: 0,
+      done: 0,
+      byPid: {},
+      failed: [],
+    };
+
+    function getRedeemLines(elId) {
+      return document.getElementById(elId).value
+        .split(/\r?\n/)
+        .map(s => s.trim())
+        .filter(Boolean);
+    }
+
+    function updateRedeemerCounts() {
+      const ids = getRedeemLines("redeemIds");
+      const codes = getRedeemLines("redeemCodes");
+      document.getElementById("rStatIds").textContent = ids.length;
+      document.getElementById("rStatCodes").textContent = codes.length;
+      document.getElementById("rStatTotal").textContent = ids.length * codes.length;
+    }
+
+    async function loadCidsIntoRedeemer(verifiedOnly) {
+      try {
+        const data = await api("/api/users");
+        userIgnMap = {};
+        data.users.forEach(u => { userIgnMap[u.cid] = u.ign; });
+        const list = verifiedOnly
+          ? data.users.filter(u => u.discord_id !== null && u.discord_id !== undefined)
+          : data.users;
+        document.getElementById("redeemIds").value = list.map(u => u.cid).join("\n");
+        updateRedeemerCounts();
+        showToast(`Loaded ${list.length} ${verifiedOnly ? "verified " : ""}CID(s).`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    function setCaptchaNotice(msg) {
+      const el = document.getElementById("captchaNotice");
+      if (!msg) {
+        el.textContent = "";
+        el.className = "captcha-notice";
+        return;
+      }
+      el.textContent = msg;
+      el.className = "captcha-notice show";
+    }
+
+    function appendRedeemLog(status, index, cid, code, msg) {
+      const log = document.getElementById("redeemLog");
+      if (log.dataset.empty === "1") {
+        log.innerHTML = "";
+        log.dataset.empty = "0";
+      }
+      const line = document.createElement("div");
+      line.className = "log-line";
+      const label = { ok: "OK", skip: "DUP", fail: "FAIL", captcha: "CAPTCHA", error: "ERROR", skipped: "SKIP" }[status] || status;
+      line.innerHTML = `<span class="badge ${esc(status)}">${esc(label)}</span><span class="muted">[${esc(index)}] ${esc(cid)} + ${esc(code)} — ${esc(msg)}</span>`;
+      log.appendChild(line);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function renderRedeemCards() {
+      const box = document.getElementById("redeemPidSummary");
+      const grid = document.getElementById("redeemPidGrid");
+      if (!redeemState.ids.length) {
+        box.style.display = "none";
+        grid.innerHTML = "";
+        return;
+      }
+      const current = redeemState.running && redeemState.idx < redeemState.queue.length
+        ? redeemState.queue[redeemState.idx]
+        : null;
+      const meta = {
+        ok: { mark: "✓", cls: "ok", note: "" },
+        skip: { mark: "≡", cls: "skip", note: "already claimed" },
+        fail: { mark: "✗", cls: "fail", note: "" },
+        active: { mark: "⏳", cls: "active", note: "waiting for CAPTCHA…" },
+        pending: { mark: "•", cls: "pending", note: "queued" },
+      };
+
+      grid.innerHTML = redeemState.ids.map(pid => {
+        const b = redeemState.byPid[pid] || { ok: [], skip: [], fail: [] };
+        const okSet = new Set(b.ok);
+        const skipSet = new Set(b.skip);
+        const failSet = new Set(b.fail);
+        const rows = redeemState.codes.map(code => {
+          let st = "pending";
+          if (okSet.has(code)) st = "ok";
+          else if (skipSet.has(code)) st = "skip";
+          else if (failSet.has(code)) st = "fail";
+          else if (current && current.cid === pid && current.code === code) st = "active";
+          const m = meta[st];
+          return `<div class="code-row ${m.cls}"><span class="mark">${m.mark}</span><span class="code">${esc(code)}</span>${m.note ? ` <span class="note">${esc(m.note)}</span>` : ""}</div>`;
+        }).join("");
+        const doneN = b.ok.length + b.skip.length + b.fail.length;
+        return `
+          <div class="pid-card${b.fail.length ? " has-fail" : ""}">
+            <div class="pid-head">
+              <span>${esc(pid)}${userIgnMap[pid] ? ` <span class="muted">(${esc(userIgnMap[pid])})</span>` : ""}</span>
+              <span class="cnt">${doneN}/${redeemState.codes.length} · ✓${b.ok.length} ✗${b.fail.length}</span>
+            </div>
+            ${rows}
+          </div>`;
+      }).join("");
+      box.style.display = "block";
+    }
+
+    function renderRedeemFailSummary() {
+      const box = document.getElementById("redeemFailBox");
+      if (!redeemState.failed.length) {
+        box.style.display = "none";
+        return;
+      }
+      document.getElementById("redeemFailHead").textContent =
+        `⚠ ${redeemState.failed.length} failed item(s) — copy to redeem manually on party.xd.com`;
+      document.getElementById("redeemFailPre").textContent =
+        "CID\tCODE\tSTATUS\n" +
+        redeemState.failed.map(f => `${f.cid}\t${f.code}\t(${f.status})`).join("\n");
+      document.getElementById("btnCopyFailed").textContent = "Copy Failed ID + Code";
+      box.style.display = "block";
+    }
+
+    function copyFailedRedemptions() {
+      const text = redeemState.failed.map(f => `${f.cid}  ${f.code}`).join("\n");
+      navigator.clipboard.writeText(text).then(() => {
+        document.getElementById("btnCopyFailed").textContent = "Copied ✓";
+      }).catch(() => {
+        showToast("Could not access clipboard.", true);
+      });
+    }
+
+    function updateRedeemProgress() {
+      document.getElementById("rStatSuccess").textContent = redeemState.success;
+      const total = redeemState.queue.length;
+      const pct = total ? Math.round((redeemState.done / total) * 100) : 0;
+      document.getElementById("redeemProgress").style.width = pct + "%";
+    }
+
+    async function startRedeemQueue() {
+      const ids = getRedeemLines("redeemIds");
+      const codes = getRedeemLines("redeemCodes");
+      if (!ids.length || !codes.length) {
+        return showToast("Enter at least one 10-digit CID and one gift code.", true);
+      }
+      const badId = ids.find(id => !/^\d{10}$/.test(id));
+      if (badId) {
+        return showToast(`Invalid CID '${badId}'. Must be exactly 10 digits.`, true);
+      }
+
+      const queue = [];
+      for (const cid of ids) {
+        for (const code of codes) {
+          queue.push({ cid, code });
+        }
+      }
+
+      redeemState = {
+        running: true,
+        ids,
+        codes,
+        serverId: document.getElementById("redeemServer").value || DEFAULT_SERVER_ID,
+        queue,
+        idx: 0,
+        challengeId: null,
+        success: 0,
+        done: 0,
+        byPid: {},
+        failed: [],
+      };
+      ids.forEach(cid => { redeemState.byPid[cid] = { ok: [], skip: [], fail: [] }; });
+
+      const log = document.getElementById("redeemLog");
+      log.innerHTML = "";
+      log.dataset.empty = "0";
+      document.getElementById("redeemFailBox").style.display = "none";
+      document.getElementById("btnRedeemStart").disabled = true;
+      document.getElementById("btnRedeemStop").style.display = "inline-block";
+      document.getElementById("captchaPanel").classList.add("active");
+      setCaptchaNotice("");
+      updateRedeemerCounts();
+      updateRedeemProgress();
+      renderRedeemCards();
+
+      await prepareCurrentRedeemStep();
+    }
+
+    function finishRedeemQueue(message) {
+      redeemState.running = false;
+      redeemState.challengeId = null;
+      document.getElementById("btnRedeemStart").disabled = false;
+      document.getElementById("btnRedeemStop").style.display = "none";
+      document.getElementById("captchaPanel").classList.remove("active");
+      setCaptchaNotice("");
+      updateRedeemProgress();
+      renderRedeemCards();
+      renderRedeemFailSummary();
+      if (message) {
+        showToast(message);
+      }
+      loadRedemptions();
+      loadStats();
+    }
+
+    function stopRedeemQueue() {
+      if (!redeemState.running) return;
+      finishRedeemQueue(`Stopped. ${redeemState.success}/${redeemState.done} succeeded.`);
+    }
+
+    async function prepareCurrentRedeemStep() {
+      if (!redeemState.running) return;
+      if (redeemState.idx >= redeemState.queue.length) {
+        finishRedeemQueue(`Finished: ${redeemState.success}/${redeemState.done} succeeded.`);
+        return;
+      }
+      const item = redeemState.queue[redeemState.idx];
+      document.getElementById("capIndex").textContent = `${redeemState.idx + 1}/${redeemState.queue.length}`;
+      document.getElementById("capCid").textContent = item.cid;
+      document.getElementById("capIgn").textContent = userIgnMap[item.cid] ? `(${userIgnMap[item.cid]})` : "";
+      document.getElementById("capCode").textContent = item.code;
+      document.getElementById("capServer").textContent = `${serverLabel(redeemState.serverId)} (${redeemState.serverId})`;
+      renderRedeemCards();
+      await refreshRedeemCaptcha();
+    }
+
+    async function refreshRedeemCaptcha() {
+      if (!redeemState.running) return;
+      const submitBtn = document.getElementById("btnCapSubmit");
+      submitBtn.disabled = true;
+      try {
+        const res = await api("/api/redeem/captcha", { method: "POST", body: JSON.stringify({}) });
+        redeemState.challengeId = res.challenge_id;
+        document.getElementById("captchaImg").src = res.image_data_url;
+        const input = document.getElementById("redeemCaptchaInput");
+        input.value = "";
+        input.focus();
+      } catch (err) {
+        setCaptchaNotice(`Could not fetch CAPTCHA: ${err.message}`);
+        showToast(err.message, true);
+      } finally {
+        submitBtn.disabled = false;
+      }
+    }
+
+    async function submitRedeemStep(e) {
+      e.preventDefault();
+      if (!redeemState.running || redeemState.idx >= redeemState.queue.length) return;
+      const captcha = document.getElementById("redeemCaptchaInput").value.trim();
+      if (!captcha) {
+        setCaptchaNotice("Please enter the verification code shown in the image.");
+        return;
+      }
+      if (!redeemState.challengeId) {
+        await refreshRedeemCaptcha();
+        return;
+      }
+
+      const item = redeemState.queue[redeemState.idx];
+      const submitBtn = document.getElementById("btnCapSubmit");
+      submitBtn.disabled = true;
+
+      try {
+        const res = await api("/api/redeem/submit", {
+          method: "POST",
+          body: JSON.stringify({
+            challenge_id: redeemState.challengeId,
+            server_id: redeemState.serverId,
+            cid: item.cid,
+            code: item.code,
+            captcha,
+          }),
+        });
+
+        appendRedeemLog(res.status, redeemState.idx + 1, item.cid, item.code, res.message || res.status);
+
+        if (res.status === "captcha") {
+          setCaptchaNotice(`Verification code rejected (${res.message || "try again"}). Enter the new image below.`);
+          await refreshRedeemCaptcha();
+          return;
+        }
+
+        setCaptchaNotice("");
+        const bucket = redeemState.byPid[item.cid];
+        if (res.status === "ok") {
+          bucket.ok.push(item.code);
+          redeemState.success++;
+        } else if (res.status === "skip") {
+          bucket.skip.push(item.code);
+        } else {
+          bucket.fail.push(item.code);
+          redeemState.failed.push({ cid: item.cid, code: item.code, status: res.status, message: res.message });
+        }
+        redeemState.done++;
+        redeemState.idx++;
+        updateRedeemProgress();
+        await prepareCurrentRedeemStep();
+      } catch (err) {
+        setCaptchaNotice(err.message);
+        showToast(err.message, true);
+      } finally {
+        submitBtn.disabled = false;
+      }
+    }
+
+    async function skipRedeemStep() {
+      if (!redeemState.running || redeemState.idx >= redeemState.queue.length) return;
+      const item = redeemState.queue[redeemState.idx];
+      appendRedeemLog("skipped", redeemState.idx + 1, item.cid, item.code, "Skipped by admin.");
+      redeemState.byPid[item.cid].fail.push(item.code);
+      redeemState.failed.push({ cid: item.cid, code: item.code, status: "skipped", message: "Skipped by admin" });
+      redeemState.done++;
+      redeemState.idx++;
+      setCaptchaNotice("");
+      updateRedeemProgress();
+      await prepareCurrentRedeemStep();
+    }
+
+    async function loadRedemptions() {
+      const status = encodeURIComponent(document.getElementById("redemptionStatusFilter").value);
+      const q = encodeURIComponent(document.getElementById("redemptionSearch").value.trim());
+      try {
+        const data = await api(`/api/redemptions?status=${status}&search=${q}`);
+        const tbody = document.getElementById("redemptionsBody");
+        if (!data.redemptions.length) {
+          tbody.innerHTML = '<tr><td colspan="7" class="muted">No redemptions recorded yet.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = data.redemptions.map(r => `
+          <tr>
+            <td class="muted">${esc(r.created_at)}</td>
+            <td><code>${esc(r.cid)}</code></td>
+            <td>${esc(r.ign || "—")}</td>
+            <td>${esc(serverLabel(r.server_id))}</td>
+            <td><code>${esc(r.code)}</code></td>
+            <td><span class="badge ${esc(r.status)}">${esc(r.status)}</span></td>
+            <td class="muted">${esc(r.message || "")}</td>
+          </tr>`).join("");
+      } catch (err) {
+        showToast(err.message, true);
+      }
     }
 
     async function refreshAll() {

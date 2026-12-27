@@ -5,7 +5,8 @@ A Python (`discord.py`) Discord bot designed for **Railway** deployment with:
 - **One-time CID Verification** (users DM their CID directly to the bot or use `!link` / `/link`)
 - **IGN Updates** (interactive **Update IGN** button/modal right after verification, plus `!ign` / `/ign`)
 - **Multi-code Reward System** (issue single or multiple codes per event/reason, push immediately via DM, or let users run `!claim` / `/claim`)
-- **Admin Controls** via both **Discord commands** (`!` prefix + `/` slash) and a **password-protected Web Admin Dashboard** (including one-click **Revert Link** and bulk CSV uploads)
+- **Human-Solved Gift Code Redeemer** (Ragnarok M: Eternal Love SEA official portal `https://party.xd.com/event/2021feba`; displays the official CAPTCHA image for manual entry — no OCR or automated bypass; default server: **Eternal Love**)
+- **Admin Controls** via both **Discord commands** (`!` prefix + `/` slash) and a **password-protected Web Admin Dashboard** (including one-click **Revert Link**, bulk CSV uploads, and an interactive **Code Redeemer** queue with per-Player-ID status cards)
 
 ---
 
@@ -56,10 +57,13 @@ A Python (`discord.py`) Discord bot designed for **Railway** deployment with:
 ### For Users
 | Action | Prefix Command | Slash Command | Notes |
 | --- | --- | --- | --- |
-| Claim & verify CID | DM your CID directly, or `!link <CID>` | `/link <cid>` | One-time match; includes **Update IGN** button |
+| Claim & verify CID | DM your 10-digit CID directly, or `!link <CID>` | `/link <cid>` | One-time match; asks to confirm or rename exact IGN |
 | Update IGN | `!ign <new_ign>` | `/ign <new_ign>` | Works anytime after verification |
-| View profile | `!profile` | `/profile` | Shows CID, IGN, and pending reward count |
-| Claim rewards | `!claim` | `/claim` | Delivers all pending codes grouped by event via DM (or ephemeral reply for `/claim`) |
+| Unlink own CID | `!unlink [CID]` | `/unlink [cid]` | Allowed **only** for the Discord account that previously linked it |
+| Set game server | `!server [name or id]` | `/server <server>` | Default: **Eternal Love** (`90001`). Also supports **Memory of Faith** (`90002003`) and **Midnight Party** (`90002`) |
+| View profile | `!profile` | `/profile` | Shows CID, IGN, server, and pending reward count |
+| Claim rewards | `!claim` | `/claim` | Delivers pending codes privately with a **Redeem Code(s)** button |
+| Redeem gift code(s) | `!redeem <codes...>` | `/redeem <codes> [server]` | Displays the official `party.xd.com` CAPTCHA image for manual entry and logs redemption results |
 
 ### For Admins
 | Action | Prefix Command | Slash Command |
@@ -72,18 +76,25 @@ A Python (`discord.py`) Discord bot designed for **Railway** deployment with:
 | Push pending rewards | `!sendrewards [CID]` | `/admin_send_rewards` |
 | View stats | `!stats` | `/admin_stats` |
 
+### Web Dashboard Assisted Redeemer
+Open the **⚔️ Code Redeemer** tab in the password-protected dashboard to:
+- Load verified or all 10-digit CIDs from the database and paste gift codes.
+- Select the target server (**Eternal Love** `90001` selected by default).
+- Step through each `(CID, code)` pair by manually reading the official `party.xd.com` CAPTCHA image and pressing **Enter**.
+- Track live per-Player-ID status cards (`✓` succeeded, `≡` already claimed, `✗` failed, `⏳` active, `•` queued), copy failed items for manual fallback, and review persisted redemption history.
+
 ### CSV Formats
-- **Users CSV**:
+- **Users CSV** (10-digit numeric CID required):
   ```csv
   CID,IGN
-  CID-1001,BrickBuilder
-  CID-1002,MasterCreator
+  1234567890,BrickBuilder
+  0987654321,MasterCreator
   ```
 - **Rewards CSV** (multiple rows for the same event or `;`-separated codes are supported):
   ```csv
   CID,Event,Code
-  CID-1001,Winter Contest,CODE-AAAA-1111;CODE-BBBB-2222
-  CID-1002,Winter Contest,CODE-CCCC-3333
+  1234567890,Winter Contest,CODE-AAAA-1111;CODE-BBBB-2222
+  0987654321,Winter Contest,CODE-CCCC-3333
   ```
 
 ---

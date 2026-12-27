@@ -86,6 +86,13 @@ class RewardsCog(commands.Cog, name="Rewards"):
             await interaction.response.send_message(embed=embed, ephemeral=True)
             return
 
+        from bot.cogs.redeemer import ClaimRedeemButtonView
+
+        redeem_view = ClaimRedeemButtonView(
+            bot=self.bot,
+            owner_id=interaction.user.id,
+            codes=[str(r["code"]) for r in pending],
+        )
         # Deliver ephemerally right inside the slash interaction so DMs don't even have to be open
         embed = build_rewards_embed(
             cid=user["cid"],
@@ -93,7 +100,7 @@ class RewardsCog(commands.Cog, name="Rewards"):
             rewards=pending,
             title="🎁 Your Claimed Reward Codes",
         )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.response.send_message(embed=embed, view=redeem_view, ephemeral=True)
         await self.bot.service.mark_rewards_delivered(
             pending,
             actor=f"{interaction.user} ({interaction.user.id})",
