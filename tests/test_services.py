@@ -426,3 +426,85 @@ async def test_claim_prefix_redirects_to_slash_in_guild_channel():
     assert call_kwargs.get("delete_after") == 15
 
 
+@pytest.mark.asyncio
+async def test_bulk_load_users_undo(ctx):
+    settings, db, service = ctx
+    await service.upsert_user("1000000001", "OriginalIGN", actor="admin")
+
+    app = create_web_app(settings=settings, db=db, service=service, bot=None)
+    headers = {"Authorization": aiohttp.encode_basic_auth("admin", "secret")}
+
+    async with TestClient(TestServer(app)) as client:
+        # Endpoints require Basic Auth
+        assert (await client.get("/api/users/bulk/batches")).status == 401
+        assert (await client.post("/api/users/bulk/undo")).status == 401
+
+        # Upload CSV containing duplicate CID, unlinked new CID, soon-verified CID, and soon-rewarded CID
+        csv_text = (
+            "CID,IGN\n"
+            "1000000001,UpdatedOnce\n"
+            "1000000001,UpdatedTwice\n"
+            "1000000002,TempNewUser\n"
+            "1000000003,VerifiedNewUser\n"
+            "1000000004,RewardedNewUser\n"
+        )
+        resp = await client.post(
+            "/api/users/bulk",
+            headers=headers,
+            json={"csv": csv_text},
+        )
+        assert resp.status == 200
+        data = await resp.json()
+        batch_id = data["summary"]["batch_id"]
+        assert batch_id is not None
+
+        # Verify batch appears as latest undoable
+        b_resp = await client.get("/api/users/bulk/batches", headers=headers)
+        assert b_resp.status == 200
+        b_data = await b_resp.json()
+        assert b_data["latest"] is not None
+        assert b_data["latest"]["id"] == batch_id
+
+        # Link 1000000003 and add a reward to 1000000004 so undo must protect them
+        await service.claim_cid("1000000003", discord_id=303, discord_tag="user303")
+        await service.add_rewards("1000000004", "Protect Event", ["SAFE-1"], created_by="admin")
+
+        # Undo batch
+        u_resp = await client.post(
+            "/api/users/bulk/undo",
+            headers=headers,
+            json={"batch_id": batch_id},
+        )
+        assert u_resp.status == 200
+        u_data = await u_resp.json()
+        assert u_data["ok"] is True
+        undo = u_data["undo"]
+        assert undo["batch_id"] == batch_id
+        assert undo["deleted"] == 1
+        assert undo["restored"] == 1
+        assert len(undo["skipped"]) == 2
+
+        # Double-undo rejected with 400
+        dup_resp = await client.post(
+            "/api/users/bulk/undo",
+            headers=headers,
+            json={"batch_id": batch_id},
+        )
+        assert dup_resp.status == 400
+
+        # No remaining undoable batch -> 404
+        empty_resp = await client.post("/api/users/bulk/undo", headers=headers)
+        assert empty_resp.status == 404
+
+    restored = await db.get_user_by_cid("1000000001")
+    assert restored is not None
+    assert restored["ign"] == "OriginalIGN"
+    assert await db.get_user_by_cid("1000000002") is None
+    assert await db.get_user_by_cid("1000000003") is not None
+    assert await db.get_user_by_cid("1000000004") is not None
+
+    logs = await db.list_audit_logs(limit=20)
+    assert any(l["action"] == "bulk_users_undone" for l in logs)
+
+
+

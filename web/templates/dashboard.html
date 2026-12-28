@@ -337,7 +337,11 @@
           <p class="muted" style="margin-top:0">Format: <code>CID,IGN</code> per line (10-digit CID first, header optional) or upload a CSV file.</p>
           <input type="file" id="usersFile" accept=".csv,.txt" onchange="loadFileIntoTextarea(this, 'usersCsv')" style="margin-bottom:8px" />
           <textarea id="usersCsv" placeholder="CID,IGN&#10;1234567890,BrickBuilder&#10;0987654321,MasterCreator"></textarea>
-          <button class="btn" onclick="submitBulkUsers()">Upload Users</button>
+          <div class="row" style="justify-content:space-between;">
+            <button type="button" class="btn" onclick="submitBulkUsers()">Upload Users</button>
+            <button type="button" class="btn btn-secondary" id="btnUndoBulkUsers" onclick="undoBulkUsers()" style="display:none;">↩ Undo Last Change</button>
+          </div>
+          <p id="bulkUndoMeta" class="muted" style="margin:8px 0 0; display:none;"></p>
         </div>
       </div>
 
@@ -788,6 +792,61 @@
         refreshAll();
       } catch (err) {
         showToast(err.message, true);
+      }
+    }
+
+    let latestBulkUserBatch = null;
+
+    async function loadBulkUserUndoState() {
+      try {
+        const data = await api("/api/users/bulk/batches");
+        latestBulkUserBatch = data.latest || null;
+        const btn = document.getElementById("btnUndoBulkUsers");
+        const meta = document.getElementById("bulkUndoMeta");
+        if (latestBulkUserBatch) {
+          const b = latestBulkUserBatch;
+          btn.style.display = "inline-block";
+          meta.style.display = "block";
+          meta.textContent = `Last bulk load (#${b.id}): ${b.created_count} added, ${b.updated_count} updated (${b.created_at})`;
+        } else {
+          btn.style.display = "none";
+          meta.style.display = "none";
+          meta.textContent = "";
+        }
+      } catch (err) {
+        // Non-fatal: keep undo button hidden on fetch failure
+      }
+    }
+
+    async function undoBulkUsers() {
+      if (!latestBulkUserBatch) return;
+      const b = latestBulkUserBatch;
+      const confirmed = confirm(
+        `Undo bulk user load #${b.id}?\n\n` +
+        `• Up to ${b.created_count} newly added unlinked CID(s) without rewards will be removed.\n` +
+        `• Up to ${b.updated_count} updated CID(s) will have their previous IGN restored.\n` +
+        `Verified users and CIDs with rewards are protected and will be skipped.`
+      );
+      if (!confirmed) return;
+
+      const btn = document.getElementById("btnUndoBulkUsers");
+      btn.disabled = true;
+      try {
+        const res = await api("/api/users/bulk/undo", {
+          method: "POST",
+          body: JSON.stringify({ batch_id: b.id }),
+        });
+        const u = res.undo;
+        let msg = `Undid bulk load #${u.batch_id}: ${u.deleted} removed, ${u.restored} restored.`;
+        if (u.skipped && u.skipped.length) {
+          msg += ` (${u.skipped.length} protected/skipped)`;
+        }
+        showToast(msg, false);
+        refreshAll();
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        btn.disabled = false;
       }
     }
 
@@ -1267,7 +1326,7 @@
 
     async function refreshAll() {
       try {
-        await Promise.all([loadStats(), loadUsers(), loadRewards()]);
+        await Promise.all([loadStats(), loadUsers(), loadRewards(), loadBulkUserUndoState()]);
       } catch (err) {
         showToast(err.message, true);
       }

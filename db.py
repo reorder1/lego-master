@@ -70,6 +70,18 @@ CREATE TABLE IF NOT EXISTS audit_log (
     details TEXT,
     created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS bulk_user_batches (
+    id SERIAL PRIMARY KEY,
+    actor TEXT NOT NULL,
+    created_count INTEGER NOT NULL,
+    updated_count INTEGER NOT NULL,
+    total_count INTEGER NOT NULL,
+    changes_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    undone_at TEXT,
+    undone_by TEXT
+);
 """
 
 SQLITE_SCHEMA = """
@@ -119,6 +131,18 @@ CREATE TABLE IF NOT EXISTS audit_log (
     target_cid TEXT,
     details TEXT,
     created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bulk_user_batches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor TEXT NOT NULL,
+    created_count INTEGER NOT NULL,
+    updated_count INTEGER NOT NULL,
+    total_count INTEGER NOT NULL,
+    changes_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    undone_at TEXT,
+    undone_by TEXT
 );
 """
 
@@ -627,6 +651,78 @@ class Database:
             """,
             tuple(params),
         )
+
+    # ------------------------------------------------------------------
+    # Bulk user upload batches (undo support)
+    # ------------------------------------------------------------------
+
+    async def count_rewards_for_cid(self, cid: str) -> int:
+        row = await self.fetch_one("SELECT COUNT(*) AS count FROM rewards WHERE cid = ?", (cid,))
+        return int(row["count"]) if row else 0
+
+    async def create_bulk_user_batch(
+        self,
+        actor: str,
+        created_count: int,
+        updated_count: int,
+        total_count: int,
+        changes_json: str,
+    ) -> dict[str, Any]:
+        now = utc_now_iso()
+        batch_id = await self.execute_returning_id(
+            """
+            INSERT INTO bulk_user_batches (actor, created_count, updated_count, total_count, changes_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (actor, created_count, updated_count, total_count, changes_json, now),
+        )
+        row = await self.fetch_one("SELECT * FROM bulk_user_batches WHERE id = ?", (batch_id,))
+        assert row is not None
+        return row
+
+    async def get_bulk_user_batch(self, batch_id: int) -> dict[str, Any] | None:
+        return await self.fetch_one("SELECT * FROM bulk_user_batches WHERE id = ?", (batch_id,))
+
+    async def get_latest_undoable_bulk_user_batch(self) -> dict[str, Any] | None:
+        return await self.fetch_one(
+            """
+            SELECT * FROM bulk_user_batches
+            WHERE undone_at IS NULL
+            ORDER BY id DESC
+            LIMIT 1
+            """
+        )
+
+    async def list_bulk_user_batches(self, limit: int = 10) -> list[dict[str, Any]]:
+        return await self.fetch_all(
+            """
+            SELECT id, actor, created_count, updated_count, total_count, created_at, undone_at, undone_by
+            FROM bulk_user_batches
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        )
+
+    async def mark_bulk_user_batch_undone(self, batch_id: int, undone_by: str) -> bool:
+        """Atomically mark a bulk user batch as undone so it cannot be undone twice."""
+        now = utc_now_iso()
+        query = """
+            UPDATE bulk_user_batches
+            SET undone_at = ?, undone_by = ?
+            WHERE id = ? AND undone_at IS NULL
+        """
+        params: tuple[Any, ...] = (now, undone_by, batch_id)
+        if self.is_postgres:
+            assert self._pg_pool is not None
+            async with self._pg_pool.acquire() as conn:
+                status = await conn.execute(self._to_pg_query(query), *params)
+                return status.endswith(" 1")
+        else:
+            assert self._sqlite_conn is not None
+            cursor = await self._sqlite_conn.execute(query, params)
+            await self._sqlite_conn.commit()
+            return cursor.rowcount == 1
 
     async def get_stats(self) -> dict[str, Any]:
         total_users = await self.fetch_one("SELECT COUNT(*) AS count FROM users")

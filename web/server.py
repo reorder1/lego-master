@@ -192,6 +192,37 @@ def create_web_app(
         summary = await service.bulk_upsert_users(entries, actor=f"web:{settings.admin_username}")
         return web.json_response({"ok": True, "summary": summary, "errors": parse_errors})
 
+    async def api_list_bulk_user_batches(request: web.Request) -> web.Response:
+        batches = await db.list_bulk_user_batches(limit=10)
+        latest = next((b for b in batches if b["undone_at"] is None), None)
+        return web.json_response({"latest": latest, "batches": batches})
+
+    async def api_undo_bulk_users(request: web.Request) -> web.Response:
+        batch_id: int | None = None
+        raw_body = await request.text()
+        if raw_body.strip():
+            try:
+                import json as _json
+
+                body = _json.loads(raw_body)
+            except Exception:
+                return _json_error("Invalid JSON body.")
+            if isinstance(body, dict) and body.get("batch_id") is not None:
+                try:
+                    batch_id = int(body["batch_id"])
+                except (TypeError, ValueError):
+                    return _json_error("Invalid batch_id.")
+        try:
+            result = await service.undo_bulk_user_batch(
+                actor=f"web:{settings.admin_username}",
+                batch_id=batch_id,
+            )
+        except LookupError as exc:
+            return _json_error(str(exc), status=404)
+        except ValueError as exc:
+            return _json_error(str(exc), status=400)
+        return web.json_response({"ok": True, "undo": result})
+
     async def api_revert_user(request: web.Request) -> web.Response:
         cid = request.match_info["cid"]
         result = await service.revert_cid_link(cid, actor=f"web:{settings.admin_username}")
@@ -408,6 +439,8 @@ def create_web_app(
             web.post("/api/users", api_upsert_user),
             web.put("/api/users/{cid}", api_edit_user),
             web.post("/api/users/bulk", api_bulk_users),
+            web.get("/api/users/bulk/batches", api_list_bulk_user_batches),
+            web.post("/api/users/bulk/undo", api_undo_bulk_users),
             web.post("/api/users/{cid}/revert", api_revert_user),
             web.delete("/api/users/{cid}", api_delete_user),
             web.get("/api/rewards", api_list_rewards),

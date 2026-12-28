@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -249,13 +250,104 @@ class LegoMasterService:
     ) -> dict[str, Any]:
         created_count = 0
         updated_count = 0
-        for cid, ign in entries:
+        snapshots: dict[str, dict[str, Any]] = {}
+        for cid_raw, ign_raw in entries:
+            cid = normalize_cid(cid_raw)
+            ign = clean_ign(ign_raw)
+            if cid not in snapshots:
+                existing = await self.db.get_user_by_cid(cid)
+                snapshots[cid] = {
+                    "cid": cid,
+                    "existed": existing is not None,
+                    "previous_ign": existing["ign"] if existing is not None else None,
+                    "new_ign": ign,
+                }
+            else:
+                snapshots[cid]["new_ign"] = ign
             created, _ = await self.upsert_user(cid, ign, actor=actor)
             if created:
                 created_count += 1
             else:
                 updated_count += 1
-        return {"created": created_count, "updated": updated_count, "total": len(entries)}
+
+        batch_id: int | None = None
+        if entries:
+            batch = await self.db.create_bulk_user_batch(
+                actor=actor,
+                created_count=created_count,
+                updated_count=updated_count,
+                total_count=len(entries),
+                changes_json=json.dumps(list(snapshots.values())),
+            )
+            batch_id = int(batch["id"])
+
+        return {
+            "created": created_count,
+            "updated": updated_count,
+            "total": len(entries),
+            "batch_id": batch_id,
+        }
+
+    async def undo_bulk_user_batch(
+        self, actor: str, batch_id: int | None = None
+    ) -> dict[str, Any]:
+        if batch_id is not None:
+            batch = await self.db.get_bulk_user_batch(batch_id)
+            if batch is None:
+                raise LookupError(f"Bulk upload batch #{batch_id} not found.")
+            if batch["undone_at"] is not None:
+                raise ValueError(f"Bulk upload batch #{batch_id} has already been undone.")
+        else:
+            batch = await self.db.get_latest_undoable_bulk_user_batch()
+            if batch is None:
+                raise LookupError("There is no bulk user upload to undo.")
+
+        target_id = int(batch["id"])
+        marked = await self.db.mark_bulk_user_batch_undone(target_id, undone_by=actor)
+        if not marked:
+            raise ValueError(f"Bulk upload batch #{target_id} has already been undone.")
+
+        changes: list[dict[str, Any]] = json.loads(batch["changes_json"])
+        deleted_count = 0
+        restored_count = 0
+        skipped: list[dict[str, str]] = []
+
+        for item in changes:
+            cid = str(item["cid"])
+            current = await self.db.get_user_by_cid(cid)
+            if item["existed"]:
+                if current is None:
+                    skipped.append({"cid": cid, "reason": "user was already deleted"})
+                    continue
+                await self.db.update_user_ign(cid, str(item["previous_ign"]))
+                restored_count += 1
+            else:
+                if current is None:
+                    skipped.append({"cid": cid, "reason": "already deleted"})
+                    continue
+                if current["discord_id"] is not None:
+                    skipped.append({"cid": cid, "reason": "already verified/linked to Discord"})
+                    continue
+                if await self.db.count_rewards_for_cid(cid) > 0:
+                    skipped.append({"cid": cid, "reason": "has reward records"})
+                    continue
+                await self.db.delete_user(cid)
+                deleted_count += 1
+
+        await self.db.log_audit(
+            action="bulk_users_undone",
+            actor=actor,
+            details=(
+                f"batch=#{target_id}, deleted={deleted_count}, "
+                f"restored={restored_count}, skipped={len(skipped)}"
+            ),
+        )
+        return {
+            "batch_id": target_id,
+            "deleted": deleted_count,
+            "restored": restored_count,
+            "skipped": skipped,
+        }
 
     async def preview_cid_claim(self, cid_raw: str, discord_id: int) -> ClaimResult:
         """Validate whether a Discord user may claim a CID without linking it yet."""
