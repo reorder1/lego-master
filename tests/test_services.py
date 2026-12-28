@@ -414,7 +414,10 @@ async def test_claim_prefix_redirects_to_slash_in_guild_channel():
 
     from bot.cogs.rewards import RewardsCog
 
-    fake_service = SimpleNamespace(get_pending_rewards_for_discord=AsyncMock())
+    fake_service = SimpleNamespace(
+        get_pending_rewards_for_discord=AsyncMock(),
+        get_rewards_for_discord=AsyncMock(),
+    )
     fake_bot = SimpleNamespace(
         service=fake_service,
         settings=SimpleNamespace(command_prefix="!"),
@@ -430,10 +433,237 @@ async def test_claim_prefix_redirects_to_slash_in_guild_channel():
     await cog.claim_prefix.callback(cog, fake_ctx)  # type: ignore[arg-type]
 
     fake_service.get_pending_rewards_for_discord.assert_not_awaited()
+    fake_service.get_rewards_for_discord.assert_not_awaited()
     fake_ctx.send.assert_awaited_once()
     call_args, call_kwargs = fake_ctx.send.await_args
     assert "/claim" in call_args[0]
     assert call_kwargs.get("delete_after") == 15
+
+
+@pytest.mark.asyncio
+async def test_claimed_rewards_query_and_non_overwrite(ctx):
+    _, db, service = ctx
+    await service.upsert_user("1000000020", "HistoryUser", actor="admin")
+    await service.claim_cid("1000000020", discord_id=220, discord_tag="history220")
+
+    old1 = (await service.add_rewards("1000000020", "Event A", ["OLD-1"], created_by="admin"))[0]
+    old2 = (await service.add_rewards("1000000020", "Event B", ["OLD-2"], created_by="admin"))[0]
+    new1 = (await service.add_rewards("1000000020", "Event C", ["NEW-1"], created_by="admin"))[0]
+
+    await db.execute(
+        "UPDATE rewards SET status = 'claimed', sent_at = ?, claimed_at = ? WHERE id = ?",
+        ("2026-12-01T10:00:00+00:00", "2026-12-01T10:00:00+00:00", old1["id"]),
+    )
+    await db.execute(
+        "UPDATE rewards SET status = 'claimed', sent_at = ?, claimed_at = ? WHERE id = ?",
+        ("2026-12-05T10:00:00+00:00", "2026-12-05T10:00:00+00:00", old2["id"]),
+    )
+
+    claimed = await db.get_claimed_rewards_for_cid("1000000020")
+    assert [r["code"] for r in claimed] == ["OLD-2", "OLD-1"]
+
+    user, pending, claimed_svc = await service.get_rewards_for_discord(220)
+    assert user is not None
+    assert [r["code"] for r in pending] == ["NEW-1"]
+    assert [r["code"] for r in claimed_svc] == ["OLD-2", "OLD-1"]
+
+    # Unverified user returns empty tuple lists
+    assert await service.get_rewards_for_discord(999999) == (None, [], [])
+
+    # Marking mixed IDs must only update pending rows and preserve existing claimed_at
+    await db.mark_rewards_claimed([int(old1["id"]), int(new1["id"])], mark_sent=True)
+    old1_after = await db.fetch_one("SELECT * FROM rewards WHERE id = ?", (old1["id"],))
+    new1_after = await db.fetch_one("SELECT * FROM rewards WHERE id = ?", (new1["id"],))
+    assert old1_after is not None and old1_after["claimed_at"] == "2026-12-01T10:00:00+00:00"
+    assert new1_after is not None and new1_after["status"] == "claimed"
+
+
+@pytest.mark.asyncio
+async def test_claim_prefix_and_slash_show_past_claimed_codes(ctx):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from bot.client import LegoMasterBot
+    from bot.cogs.rewards import RewardsCog
+
+    settings, db, service = ctx
+    bot = LegoMasterBot(settings=settings, db=db, service=service)
+    cog = RewardsCog(bot)
+
+    await service.upsert_user("1000000030", "ClaimTester", actor="admin")
+    await service.claim_cid("1000000030", discord_id=330, discord_tag="tester330")
+
+    def _make_interaction():
+        return SimpleNamespace(
+            user=SimpleNamespace(id=330, __str__=lambda self: "tester330"),
+            response=SimpleNamespace(send_message=AsyncMock()),
+            followup=SimpleNamespace(send=AsyncMock()),
+        )
+
+    def _make_dm_ctx():
+        return SimpleNamespace(
+            guild=None,
+            author=SimpleNamespace(id=330, mention="<@330>", __str__=lambda self: "tester330"),
+            send=AsyncMock(),
+        )
+
+    # State 1: 0 pending, 0 claimed -> "No Rewards Available"
+    inter_empty = _make_interaction()
+    await cog.claim_slash.callback(cog, inter_empty)  # type: ignore[arg-type]
+    inter_empty.response.send_message.assert_awaited_once()
+    assert inter_empty.response.send_message.await_args.kwargs["embed"].title == "No Rewards Available"
+    assert inter_empty.response.send_message.await_args.kwargs["ephemeral"] is True
+
+    ctx_empty = _make_dm_ctx()
+    await cog.claim_prefix.callback(cog, ctx_empty)  # type: ignore[arg-type]
+    ctx_empty.send.assert_awaited_once()
+    assert ctx_empty.send.await_args.kwargs["embed"].title == "No Rewards Available"
+
+    # Seed past claimed code + new pending code for /claim
+    past1 = (await service.add_rewards("1000000030", "Launch Event", ["PAST-1"], created_by="admin"))[0]
+    await db.execute(
+        "UPDATE rewards SET status = 'claimed', sent_at = ?, claimed_at = ? WHERE id = ?",
+        ("2026-12-01T00:00:00+00:00", "2026-12-01T00:00:00+00:00", past1["id"]),
+    )
+    await service.add_rewards("1000000030", "Winter Event", ["NEW-1"], created_by="admin")
+
+    # State 2a: /claim with new pending + past claimed
+    inter_both = _make_interaction()
+    await cog.claim_slash.callback(cog, inter_both)  # type: ignore[arg-type]
+    inter_both.response.send_message.assert_awaited_once()
+    both_kwargs = inter_both.response.send_message.await_args.kwargs
+    assert both_kwargs["ephemeral"] is True
+    assert len(both_kwargs["embeds"]) == 2
+    assert both_kwargs["embeds"][0].title == "🎁 Your Claimed Reward Codes"
+    assert "NEW-1" in both_kwargs["embeds"][0].fields[0].value
+    assert both_kwargs["embeds"][1].title == "📜 Previously Claimed Codes"
+    assert "PAST-1" in both_kwargs["embeds"][1].fields[0].value
+    assert "2026-12-01" in both_kwargs["embeds"][1].fields[0].value
+    assert both_kwargs["view"].codes == ["NEW-1"]
+
+    past1_check = await db.fetch_one("SELECT claimed_at FROM rewards WHERE id = ?", (past1["id"],))
+    assert past1_check is not None and past1_check["claimed_at"] == "2026-12-01T00:00:00+00:00"
+
+    # State 2b: !claim (DM) with new pending + past claimed
+    await service.add_rewards("1000000030", "Spring Event", ["NEW-2"], created_by="admin")
+    fake_dm_user = SimpleNamespace(send=AsyncMock())
+    bot.get_user = lambda uid: fake_dm_user if uid == 330 else None  # type: ignore[method-assign]
+
+    ctx_both = _make_dm_ctx()
+    await cog.claim_prefix.callback(cog, ctx_both)  # type: ignore[arg-type]
+    fake_dm_user.send.assert_awaited_once()
+    dm_kwargs = fake_dm_user.send.await_args.kwargs
+    assert len(dm_kwargs["embeds"]) == 2
+    assert dm_kwargs["embeds"][0].title == "🎁 Your Claimed Reward Codes"
+    assert "NEW-2" in dm_kwargs["embeds"][0].fields[0].value
+    assert dm_kwargs["embeds"][1].title == "📜 Previously Claimed Codes"
+    past_text = "\n".join(f.value for f in dm_kwargs["embeds"][1].fields)
+    assert "NEW-1" in past_text and "PAST-1" in past_text
+    assert dm_kwargs["view"].codes == ["NEW-2"]
+
+    past1_check2 = await db.fetch_one("SELECT claimed_at FROM rewards WHERE id = ?", (past1["id"],))
+    assert past1_check2 is not None and past1_check2["claimed_at"] == "2026-12-01T00:00:00+00:00"
+
+    # State 3: 0 pending + past claimed -> shows past codes, no "No Rewards Available", no new audit log
+    logs_before = await db.list_audit_logs(limit=50)
+    inter_past = _make_interaction()
+    await cog.claim_slash.callback(cog, inter_past)  # type: ignore[arg-type]
+    inter_past.response.send_message.assert_awaited_once()
+    past_kwargs = inter_past.response.send_message.await_args.kwargs
+    assert past_kwargs["ephemeral"] is True
+    assert "view" not in past_kwargs
+    assert past_kwargs["embeds"][0].title == "📜 Previously Claimed Codes"
+    assert "no new unclaimed" in past_kwargs["embeds"][0].description.lower()
+
+    ctx_past = _make_dm_ctx()
+    await cog.claim_prefix.callback(cog, ctx_past)  # type: ignore[arg-type]
+    ctx_past.send.assert_awaited_once()
+    ctx_past_kwargs = ctx_past.send.await_args.kwargs
+    assert ctx_past_kwargs["embeds"][0].title == "📜 Previously Claimed Codes"
+    assert "no new unclaimed" in ctx_past_kwargs["embeds"][0].description.lower()
+    assert len(await db.list_audit_logs(limit=50)) == len(logs_before)
+
+
+@pytest.mark.asyncio
+async def test_send_rewards_dm_admin_push_excludes_past_rewards(ctx):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from bot.client import LegoMasterBot
+
+    settings, db, service = ctx
+    bot = LegoMasterBot(settings=settings, db=db, service=service)
+    await service.upsert_user("1000000040", "PushUser", actor="admin")
+    await service.claim_cid("1000000040", discord_id=440, discord_tag="push440")
+
+    old_push = (await service.add_rewards("1000000040", "Old Event", ["OLD-PUSH"], created_by="admin"))[0]
+    await db.execute(
+        "UPDATE rewards SET status = 'claimed', sent_at = ?, claimed_at = ? WHERE id = ?",
+        ("2026-12-01T00:00:00+00:00", "2026-12-01T00:00:00+00:00", old_push["id"]),
+    )
+    pending = await service.add_rewards("1000000040", "New Event", ["NEW-PUSH"], created_by="admin")
+
+    fake_dm_user = SimpleNamespace(send=AsyncMock())
+    bot.get_user = lambda uid: fake_dm_user if uid == 440 else None  # type: ignore[method-assign]
+
+    ok, _ = await bot.send_rewards_dm(
+        discord_id=440,
+        cid="1000000040",
+        ign="PushUser",
+        rewards=pending,
+        actor="admin",
+    )
+    assert ok is True
+    fake_dm_user.send.assert_awaited_once()
+    embeds = fake_dm_user.send.await_args.kwargs["embeds"]
+    assert len(embeds) == 1
+    assert embeds[0].title == "Your Reward Codes"
+    assert all("Previously Claimed" not in (e.title or "") for e in embeds)
+
+
+def test_reward_embed_batching_respects_discord_limits():
+    from bot.client import (
+        batch_embeds_for_messages,
+        build_claim_message_payloads,
+        build_past_rewards_embeds,
+        build_rewards_embeds,
+    )
+
+    rewards = []
+    for ev_idx in range(25):
+        event_name = f"Event {ev_idx} " + ("X" * 210)
+        for code_idx in range(15):
+            rewards.append(
+                {
+                    "event": event_name,
+                    "code": f"CODE-{ev_idx:02d}-{code_idx:02d}-" + ("A" * 30),
+                    "claimed_at": "2026-12-20T12:00:00+00:00",
+                }
+            )
+
+    new_embeds = build_rewards_embeds("1000000099", "LimitTester", rewards, title="New Rewards")
+    past_embeds = build_past_rewards_embeds(
+        "1000000099", "LimitTester", rewards, has_new_rewards=True
+    )
+
+    for embed in new_embeds + past_embeds:
+        assert len(embed.fields) <= 25
+        assert len(embed) <= 6000
+        for field in embed.fields:
+            assert len(field.name) <= 256
+            assert len(field.value) <= 1024
+
+    for batch in batch_embeds_for_messages(past_embeds):
+        assert len(batch) <= 10
+        assert sum(len(e) for e in batch) <= 6000
+
+    payloads = build_claim_message_payloads(new_embeds, past_embeds)
+    assert len(payloads) >= 2
+    assert sum(1 for _, attach in payloads if attach) == 1
+    for batch, _ in payloads:
+        assert len(batch) <= 10
+        assert sum(len(e) for e in batch) <= 6000
+
 
 
 @pytest.mark.asyncio

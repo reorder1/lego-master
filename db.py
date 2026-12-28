@@ -559,6 +559,19 @@ class Database:
             (cid,),
         )
 
+    async def get_claimed_rewards_for_cid(
+        self, cid: str, limit: int = 100
+    ) -> list[dict[str, Any]]:
+        return await self.fetch_all(
+            """
+            SELECT * FROM rewards
+            WHERE cid = ? AND status = 'claimed'
+            ORDER BY COALESCE(claimed_at, sent_at, created_at) DESC, id DESC
+            LIMIT ?
+            """,
+            (cid, limit),
+        )
+
     async def mark_rewards_claimed(self, reward_ids: list[int], mark_sent: bool = True) -> None:
         if not reward_ids:
             return
@@ -569,7 +582,7 @@ class Database:
                 f"""
                 UPDATE rewards
                 SET status = 'claimed', sent_at = ?, claimed_at = ?
-                WHERE id IN ({placeholders})
+                WHERE id IN ({placeholders}) AND status = 'pending'
                 """,
                 (now, now, *reward_ids),
             )
@@ -578,7 +591,7 @@ class Database:
                 f"""
                 UPDATE rewards
                 SET status = 'claimed', claimed_at = ?
-                WHERE id IN ({placeholders})
+                WHERE id IN ({placeholders}) AND status = 'pending'
                 """,
                 (now, *reward_ids),
             )

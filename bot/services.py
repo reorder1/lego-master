@@ -682,6 +682,18 @@ class LegoMasterService:
         pending = await self.db.get_pending_rewards_for_cid(user["cid"])
         return user, pending
 
+    async def get_rewards_for_discord(
+        self, discord_id: int, claimed_limit: int = 100
+    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]], list[dict[str, Any]]]:
+        user = await self.db.get_user_by_discord_id(discord_id)
+        if user is None:
+            return None, [], []
+        pending = await self.db.get_pending_rewards_for_cid(user["cid"])
+        claimed = await self.db.get_claimed_rewards_for_cid(
+            user["cid"], limit=claimed_limit
+        )
+        return user, pending, claimed
+
     async def mark_rewards_delivered(
         self,
         rewards: list[dict[str, Any]],
