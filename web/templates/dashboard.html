@@ -163,6 +163,61 @@
       border-bottom: 1px solid var(--border);
     }
     th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    th:has(> button) {
+      padding: 0;
+    }
+    th > button[command="--sort"] {
+      width: 100%;
+      min-block-size: 32px;
+      padding: 10px 8px;
+      background: transparent;
+      border: none;
+      color: inherit;
+      font: inherit;
+      text-transform: inherit;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      text-align: left;
+    }
+    th > button[command="--sort"]:hover {
+      color: var(--text);
+    }
+    th > button[command="--sort"]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+      border-radius: 4px;
+    }
+    th .sort-icon {
+      font-size: 0.7rem;
+      line-height: 1;
+      color: currentColor;
+    }
+    th:not([aria-sort]) .sort-icon::after {
+      content: "↕";
+      opacity: 0.45;
+    }
+    th[aria-sort="ascending"] > button[command="--sort"],
+    th[aria-sort="descending"] > button[command="--sort"] {
+      color: var(--accent);
+    }
+    th[aria-sort="ascending"] .sort-icon::after {
+      content: "▲";
+      opacity: 1;
+    }
+    th[aria-sort="descending"] .sort-icon::after {
+      content: "▼";
+      opacity: 1;
+    }
     code {
       background: #0b1220;
       padding: 2px 6px;
@@ -347,19 +402,41 @@
 
       <div class="card">
         <div class="row" style="justify-content:space-between; margin-bottom:12px;">
-          <h2 style="margin:0">User Directory</h2>
+          <h2 id="usersDirectoryHeading" style="margin:0">User Directory</h2>
           <input id="userSearch" type="text" placeholder="Search CID, IGN, or Discord tag…" style="max-width:280px; margin:0" oninput="loadUsers()" />
         </div>
-        <div class="table-wrap">
-          <table>
+        <p id="usersSortStatus" role="status" class="visually-hidden"></p>
+        <div class="table-wrap" role="region" aria-labelledby="usersDirectoryHeading" tabindex="0">
+          <table id="usersTable" style="min-inline-size: 680px;">
+            <caption class="visually-hidden">User Directory</caption>
             <thead>
               <tr>
-                <th>CID</th>
-                <th>IGN</th>
-                <th>Server</th>
-                <th>Status</th>
-                <th>Discord User</th>
-                <th>Actions</th>
+                <th scope="col" data-type="number" aria-sort="ascending">
+                  <button type="button" commandfor="usersTable" command="--sort" aria-description="Sortable">
+                    <span>CID</span><span class="sort-icon" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" data-type="text">
+                  <button type="button" commandfor="usersTable" command="--sort" aria-description="Sortable">
+                    <span>IGN</span><span class="sort-icon" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" data-type="text">
+                  <button type="button" commandfor="usersTable" command="--sort" aria-description="Sortable">
+                    <span>Server</span><span class="sort-icon" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" data-type="text">
+                  <button type="button" commandfor="usersTable" command="--sort" aria-description="Sortable">
+                    <span>Status</span><span class="sort-icon" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col" data-type="text">
+                  <button type="button" commandfor="usersTable" command="--sort" aria-description="Sortable">
+                    <span>Discord User</span><span class="sort-icon" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th scope="col">Actions</th>
               </tr>
             </thead>
             <tbody id="usersBody"></tbody>
@@ -681,6 +758,71 @@
       botEl.className = "badge " + (s.bot_ready ? "ok" : "warn");
     }
 
+    const userSortCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+    const usersTableEl = document.getElementById("usersTable");
+
+    function reorderTableRows(container, orderedRows) {
+      const move = Object.hasOwn(Element.prototype, "moveBefore")
+        ? (node) => container.moveBefore(node, null)
+        : (node) => container.append(node);
+      for (const row of orderedRows) move(row);
+    }
+
+    function applyUsersTableSort(th, direction, announce) {
+      const tbody = document.getElementById("usersBody");
+      const rows = [...tbody.rows].filter((r) => r.dataset.cid);
+      if (!rows.length) return;
+
+      const colIndex = th.cellIndex;
+      const type = th.dataset.type || "text";
+      const factor = direction === "ascending" ? 1 : -1;
+
+      const entries = rows.map((row) => ({
+        row,
+        val: row.cells[colIndex].dataset.value ?? row.cells[colIndex].textContent.trim(),
+      }));
+
+      entries.sort((a, b) => {
+        if (type === "number") {
+          return factor * (Number(a.val) - Number(b.val));
+        }
+        const aEmpty = a.val === "";
+        const bEmpty = b.val === "";
+        if (aEmpty && bEmpty) return 0;
+        if (aEmpty) return 1;
+        if (bEmpty) return -1;
+        return factor * userSortCollator.compare(a.val, b.val);
+      });
+
+      reorderTableRows(tbody, entries.map((e) => e.row));
+
+      if (announce) {
+        const label = th.textContent.trim();
+        document.getElementById("usersSortStatus").textContent =
+          `Sorted by ${label}, ${direction}, ${entries.length} rows`;
+      }
+    }
+
+    function sortUsersTableBy(button) {
+      const th = button.closest("th");
+      if (!th) return;
+      const direction = th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
+      for (const header of usersTableEl.tHead.rows[0].cells) {
+        header.removeAttribute("aria-sort");
+      }
+      th.setAttribute("aria-sort", direction);
+      applyUsersTableSort(th, direction, true);
+    }
+
+    usersTableEl.addEventListener("command", (event) => {
+      if (event.command === "--sort") sortUsersTableBy(event.source);
+    });
+    if (!("commandForElement" in HTMLButtonElement.prototype)) {
+      for (const btn of usersTableEl.tHead.querySelectorAll('button[command="--sort"]')) {
+        btn.addEventListener("click", () => sortUsersTableBy(btn));
+      }
+    }
+
     async function loadUsers() {
       const q = encodeURIComponent(document.getElementById("userSearch").value.trim());
       const data = await api("/api/users?search=" + q);
@@ -697,13 +839,16 @@
       }
       tbody.innerHTML = data.users.map(u => {
         const linked = u.discord_id !== null && u.discord_id !== undefined;
+        const srvLabel = serverLabel(u.server_id);
+        const statusText = linked ? "Verified" : "Unverified";
+        const discordSortVal = linked ? (u.discord_tag || String(u.discord_id)) : "";
         return `
-          <tr>
-            <td><code>${esc(u.cid)}</code></td>
-            <td>${esc(u.ign)}</td>
-            <td>${esc(serverLabel(u.server_id))}</td>
-            <td><span class="badge ${linked ? "ok" : ""}">${linked ? "Verified" : "Unverified"}</span></td>
-            <td>${linked ? `${esc(u.discord_tag || "")} <span class="muted">(${esc(u.discord_id)})</span>` : '<span class="muted">—</span>'}</td>
+          <tr data-cid="${esc(u.cid)}">
+            <td data-value="${esc(u.cid)}"><code>${esc(u.cid)}</code></td>
+            <td data-value="${esc(u.ign)}">${esc(u.ign)}</td>
+            <td data-value="${esc(srvLabel)}">${esc(srvLabel)}</td>
+            <td data-value="${statusText}"><span class="badge ${linked ? "ok" : ""}">${statusText}</span></td>
+            <td data-value="${esc(discordSortVal)}">${linked ? `${esc(u.discord_tag || "")} <span class="muted">(${esc(u.discord_id)})</span>` : '<span class="muted">—</span>'}</td>
             <td class="row">
               <button type="button" class="btn btn-secondary btn-sm" onclick="openEditUser('${esc(u.cid)}')">Edit</button>
               ${linked ? `<button type="button" class="btn btn-secondary btn-sm" onclick="revertUser('${esc(u.cid)}')">Revert Link</button>` : ""}
@@ -711,6 +856,10 @@
             </td>
           </tr>`;
       }).join("");
+      const activeTh = usersTableEl.tHead.querySelector("th[aria-sort]");
+      if (activeTh) {
+        applyUsersTableSort(activeTh, activeTh.getAttribute("aria-sort"), false);
+      }
     }
 
     function openEditUser(cid) {

@@ -221,6 +221,16 @@ async def test_web_admin_auth_and_api(ctx):
         rev_data = await resp.json()
         assert rev_data["user"]["discord_id"] is None
 
+        # Authenticated dashboard renders sortable User Directory table
+        headers = {"Authorization": aiohttp.encode_basic_auth("admin", "secret")}
+        page = await client.get("/", headers=headers)
+        assert page.status == 200
+        html = await page.text()
+        assert 'id="usersTable"' in html
+        assert html.count('commandfor="usersTable" command="--sort"') == 5
+        assert 'aria-sort="ascending"' in html
+        assert "usersSortStatus" in html
+
 
 @pytest.mark.asyncio
 async def test_preview_and_rename_ign_during_claim(ctx):
