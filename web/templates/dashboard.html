@@ -78,28 +78,140 @@
     }
     .stat-card .label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
     .stat-card .value { font-size: 1.7rem; font-weight: 700; margin-top: 4px; }
+    .brand-btn {
+      background: transparent;
+      border: none;
+      color: inherit;
+      font: inherit;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+      border-radius: 6px;
+    }
+    .brand-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 4px;
+    }
     .tabs {
       display: flex;
       gap: 8px;
+      overflow-x: auto;
       border-bottom: 1px solid var(--border);
       margin-bottom: 20px;
     }
     .tab-btn {
+      position: relative;
+      flex: none;
       background: transparent;
       border: none;
-      border-bottom: 2px solid transparent;
       color: var(--muted);
       font-size: 0.95rem;
       font-weight: 600;
       padding: 10px 16px;
+      min-block-size: 40px;
       cursor: pointer;
+      white-space: nowrap;
     }
-    .tab-btn.active {
+    .tab-btn:hover {
+      color: var(--text);
+    }
+    .tab-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+      border-radius: 6px 6px 0 0;
+    }
+    .tab-btn.active,
+    .tab-btn[aria-current="page"] {
       color: var(--accent);
-      border-bottom-color: var(--accent);
     }
-    .tab-panel { display: none; }
-    .tab-panel.active { display: block; }
+    .tab-btn.active::after,
+    .tab-btn[aria-current="page"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 0 0;
+      border-block-end: 2px solid var(--accent);
+    }
+    .tab-panel { display: block; }
+    .tab-panel[hidden] { display: none !important; }
+    .home-heading {
+      margin: 0 0 6px;
+      font-size: 1.45rem;
+      font-weight: 700;
+    }
+    .home-subtitle {
+      margin: 0 0 20px;
+      font-size: 0.95rem;
+    }
+    .action-grid {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 16px;
+    }
+    .action-card-link {
+      display: block;
+      height: 100%;
+      color: inherit;
+      text-decoration: none;
+      border-radius: var(--radius);
+    }
+    .action-card-link:focus-visible {
+      outline: none;
+    }
+    .action-card {
+      container-type: inline-size;
+      height: 100%;
+      min-block-size: 156px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .action-card {
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+      }
+    }
+    .action-card-link:hover .action-card {
+      background: var(--surface-hover);
+      border-color: var(--accent);
+    }
+    .action-card-link:focus-visible .action-card {
+      border-color: var(--accent);
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .action-icon {
+      font-size: 1.5rem;
+      line-height: 1;
+    }
+    .action-card h3 {
+      margin: 0;
+      font-size: 1.1rem;
+      font-weight: 700;
+    }
+    .action-card p {
+      margin: 0;
+      font-size: 0.88rem;
+      color: var(--muted);
+      flex: 1;
+    }
+    .action-dest {
+      margin-top: 6px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
     .grid-2 {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
@@ -349,7 +461,7 @@
 </head>
 <body>
   <header>
-    <h1>🧱 lego-master Admin</h1>
+    <h1><button type="button" class="brand-btn" onclick="switchTab('home')">🧱 lego-master Admin</button></h1>
     <div class="row">
       <span id="botStatus" class="badge">Bot: Checking…</span>
       <span id="dbStatus" class="badge">DB: —</span>
@@ -367,15 +479,64 @@
       <div class="stat-card"><div class="label">Redeemed</div><div class="value" id="statRedeemed" style="color:var(--green)">-</div></div>
     </div>
 
-    <div class="tabs">
-      <button class="tab-btn active" onclick="switchTab('users', this)">Users (CID & IGN)</button>
-      <button class="tab-btn" onclick="switchTab('rewards', this)">Code Rewards</button>
-      <button class="tab-btn" onclick="switchTab('redeemer', this)">⚔️ Code Redeemer</button>
-      <button class="tab-btn" onclick="switchTab('audit', this)">Audit Log</button>
-    </div>
+    <nav class="tabs" aria-label="Dashboard sections">
+      <button type="button" class="tab-btn active" data-tab="home" aria-current="page" onclick="switchTab('home')">Home</button>
+      <button type="button" class="tab-btn" data-tab="users" onclick="switchTab('users')">Users (CID &amp; IGN)</button>
+      <button type="button" class="tab-btn" data-tab="rewards" onclick="switchTab('rewards')">Code Rewards</button>
+      <button type="button" class="tab-btn" data-tab="redeemer" onclick="switchTab('redeemer')">⚔️ Code Redeemer</button>
+      <button type="button" class="tab-btn" data-tab="audit" onclick="switchTab('audit')">Audit Log</button>
+    </nav>
+
+    <!-- HOME TAB -->
+    <section id="tab-home" class="tab-panel">
+      <h2 class="home-heading">What do you want to do?</h2>
+      <p class="muted home-subtitle">Choose an option below to get started.</p>
+      <ul class="action-grid" role="list">
+        <li>
+          <a class="action-card-link" href="#users" onclick="navigateTab(event, 'users')">
+            <article class="action-card">
+              <span class="action-icon" aria-hidden="true">👥</span>
+              <h3>Update users</h3>
+              <p>Add or edit player CIDs and IGNs, bulk upload CSVs, undo bulk loads, or revert Discord links.</p>
+              <span class="action-dest">Users <span aria-hidden="true">→</span></span>
+            </article>
+          </a>
+        </li>
+        <li>
+          <a class="action-card-link" href="#rewards" onclick="navigateTab(event, 'rewards')">
+            <article class="action-card">
+              <span class="action-icon" aria-hidden="true">🎁</span>
+              <h3>Distribute code rewards</h3>
+              <p>Issue reward codes by event, bulk upload code CSVs, and dispatch DMs to verified players.</p>
+              <span class="action-dest">Code Rewards <span aria-hidden="true">→</span></span>
+            </article>
+          </a>
+        </li>
+        <li>
+          <a class="action-card-link" href="#redeemer" onclick="navigateTab(event, 'redeemer')">
+            <article class="action-card">
+              <span class="action-icon" aria-hidden="true">⚔️</span>
+              <h3>Redeem codes</h3>
+              <p>Submit gift codes on the official Ragnarok M portal with assisted CAPTCHA entry and view history.</p>
+              <span class="action-dest">Code Redeemer <span aria-hidden="true">→</span></span>
+            </article>
+          </a>
+        </li>
+        <li>
+          <a class="action-card-link" href="#audit" onclick="navigateTab(event, 'audit')">
+            <article class="action-card">
+              <span class="action-icon" aria-hidden="true">📋</span>
+              <h3>Audit</h3>
+              <p>Review recent admin actions, user link changes, bulk uploads, and code redemptions.</p>
+              <span class="action-dest">Audit Log <span aria-hidden="true">→</span></span>
+            </article>
+          </a>
+        </li>
+      </ul>
+    </section>
 
     <!-- USERS TAB -->
-    <section id="tab-users" class="tab-panel active">
+    <section id="tab-users" class="tab-panel" hidden>
       <div class="grid-2">
         <div class="card">
           <h2>Add / Update User</h2>
@@ -446,7 +607,7 @@
     </section>
 
     <!-- REWARDS TAB -->
-    <section id="tab-rewards" class="tab-panel">
+    <section id="tab-rewards" class="tab-panel" hidden>
       <div class="grid-2">
         <div class="card">
           <h2>Issue Reward Code(s)</h2>
@@ -510,7 +671,7 @@
     </section>
 
     <!-- REDEEMER TAB -->
-    <section id="tab-redeemer" class="tab-panel">
+    <section id="tab-redeemer" class="tab-panel" hidden>
       <div class="stats-grid" style="margin-bottom:16px;">
         <div class="stat-card"><div class="label">IDs</div><div class="value" id="rStatIds">0</div></div>
         <div class="stat-card"><div class="label">Codes</div><div class="value" id="rStatCodes">0</div></div>
@@ -610,7 +771,7 @@
           <div class="row">
             <select id="redemptionStatusFilter" style="width:auto; margin:0" onchange="loadRedemptions()">
               <option value="">All Status</option>
-              <option value="ok">Succeeded</option>
+              <option value="ok">Success</option>
               <option value="skip">Already Claimed</option>
               <option value="captcha">CAPTCHA Retry</option>
               <option value="fail">Failed</option>
@@ -640,7 +801,7 @@
     </section>
 
     <!-- AUDIT TAB -->
-    <section id="tab-audit" class="tab-panel">
+    <section id="tab-audit" class="tab-panel" hidden>
       <div class="card">
         <h2>Recent Audit Log</h2>
         <div class="table-wrap">
@@ -714,17 +875,51 @@
       window._toastTimer = setTimeout(() => { el.className = "toast"; }, 4200);
     }
 
-    function switchTab(name, btn) {
-      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-      document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
-      btn.classList.add("active");
-      document.getElementById("tab-" + name).classList.add("active");
-      if (name === "audit") loadAudit();
-      if (name === "redeemer") {
+    const VALID_TABS = new Set(["home", "users", "rewards", "redeemer", "audit"]);
+    const REDEMPTION_STATUS_LABELS = { ok: "success", skip: "skip", captcha: "captcha", fail: "fail", error: "error" };
+    let currentTab = "home";
+
+    function switchTab(name, { updateHash = true } = {}) {
+      const target = VALID_TABS.has(name) ? name : "home";
+      currentTab = target;
+      document.querySelectorAll(".tab-btn[data-tab]").forEach((btn) => {
+        const isActive = btn.dataset.tab === target;
+        btn.classList.toggle("active", isActive);
+        if (isActive) {
+          btn.setAttribute("aria-current", "page");
+        } else {
+          btn.removeAttribute("aria-current");
+        }
+      });
+      document.querySelectorAll(".tab-panel").forEach((panel) => {
+        panel.hidden = panel.id !== "tab-" + target;
+      });
+      if (updateHash && window.location.hash !== "#" + target) {
+        history.pushState(null, "", "#" + target);
+      }
+      if (target === "audit") loadAudit();
+      if (target === "redeemer") {
         updateRedeemerCounts();
         loadRedemptions();
       }
     }
+
+    function navigateTab(event, name) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      switchTab(name);
+    }
+
+    function syncTabFromHash() {
+      const raw = window.location.hash.replace(/^#/, "");
+      const target = VALID_TABS.has(raw) ? raw : "home";
+      switchTab(target, { updateHash: false });
+    }
+
+    window.addEventListener("popstate", syncTabFromHash);
+    window.addEventListener("hashchange", syncTabFromHash);
 
     function loadFileIntoTextarea(input, targetId) {
       const file = input.files && input.files[0];
@@ -1187,7 +1382,7 @@
       }
       const line = document.createElement("div");
       line.className = "log-line";
-      const label = { ok: "OK", skip: "DUP", fail: "FAIL", captcha: "CAPTCHA", error: "ERROR", skipped: "SKIP" }[status] || status;
+      const label = { ok: "SUCCESS", skip: "DUP", fail: "FAIL", captcha: "CAPTCHA", error: "ERROR", skipped: "SKIP" }[status] || status;
       line.innerHTML = `<span class="badge ${esc(status)}">${esc(label)}</span><span class="muted">[${esc(index)}] ${esc(cid)} + ${esc(code)} — ${esc(msg)}</span>`;
       log.appendChild(line);
       log.scrollTop = log.scrollHeight;
@@ -1465,7 +1660,7 @@
             <td>${esc(r.ign || "—")}</td>
             <td>${esc(serverLabel(r.server_id))}</td>
             <td><code>${esc(r.code)}</code></td>
-            <td><span class="badge ${esc(r.status)}">${esc(r.status)}</span></td>
+            <td><span class="badge ${esc(r.status)}">${esc(REDEMPTION_STATUS_LABELS[r.status] || r.status)}</span></td>
             <td class="muted">${esc(r.message || "")}</td>
           </tr>`).join("");
       } catch (err) {
@@ -1475,12 +1670,16 @@
 
     async function refreshAll() {
       try {
-        await Promise.all([loadStats(), loadUsers(), loadRewards(), loadBulkUserUndoState()]);
+        const tasks = [loadStats(), loadUsers(), loadRewards(), loadBulkUserUndoState()];
+        if (currentTab === "audit") tasks.push(loadAudit());
+        if (currentTab === "redeemer") tasks.push(loadRedemptions());
+        await Promise.all(tasks);
       } catch (err) {
         showToast(err.message, true);
       }
     }
 
+    syncTabFromHash();
     refreshAll();
   </script>
 </body>

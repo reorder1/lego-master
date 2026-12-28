@@ -172,6 +172,14 @@ class Database:
                 await conn.execute(
                     "ALTER TABLE users ADD COLUMN IF NOT EXISTS server_id TEXT NOT NULL DEFAULT '90001';"
                 )
+                await conn.execute(
+                    """
+                    UPDATE redemptions
+                    SET status = 'ok'
+                    WHERE status = 'fail'
+                      AND (portal_code IN (0, 1) OR LOWER(COALESCE(message, '')) LIKE '%redemption successful%');
+                    """
+                )
             logger.info("PostgreSQL database initialized.")
         else:
             self.settings.ensure_sqlite_dir()
@@ -186,6 +194,14 @@ class Database:
                 await self._sqlite_conn.execute(
                     "ALTER TABLE users ADD COLUMN server_id TEXT NOT NULL DEFAULT '90001';"
                 )
+            await self._sqlite_conn.execute(
+                """
+                UPDATE redemptions
+                SET status = 'ok'
+                WHERE status = 'fail'
+                  AND (portal_code IN (0, 1) OR LOWER(COALESCE(message, '')) LIKE '%redemption successful%');
+                """
+            )
             await self._sqlite_conn.commit()
             logger.info("SQLite database initialized.")
 

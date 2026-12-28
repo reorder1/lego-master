@@ -76,15 +76,15 @@ def resolve_server_id(raw: str | None) -> str:
 
 def classify_portal_response(portal_code: int | None, msg: str) -> str:
     """Classify the official portal response into ok / captcha / skip / fail."""
-    if portal_code == 0:
+    lowered = (msg or "").strip().lower()
+    if portal_code in (0, 1):
         return "ok"
-    lowered = (msg or "").lower()
-    if portal_code == -4 or any(
+    if portal_code in (-4, 105) or any(
         kw in lowered
         for kw in ("captcha", "verification code", "verify code", "验证码")
     ):
         return "captcha"
-    if any(
+    if portal_code == 503 or any(
         kw in lowered
         for kw in (
             "already",
@@ -99,6 +99,14 @@ def classify_portal_response(portal_code: int | None, msg: str) -> str:
         )
     ):
         return "skip"
+    if (
+        ("success" in lowered or "成功" in lowered)
+        and not any(
+            neg in lowered
+            for neg in ("unsuccess", "not success", "fail", "error", "失败")
+        )
+    ):
+        return "ok"
     return "fail"
 
 

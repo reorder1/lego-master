@@ -101,10 +101,16 @@ def test_redeemer_server_defaults_and_classification():
         resolve_server_id("Nonexistent Server")
 
     assert classify_portal_response(0, "Success") == "ok"
+    assert classify_portal_response(1, "Redemption successful") == "ok"
+    assert classify_portal_response(None, "Redemption successful") == "ok"
     assert classify_portal_response(-4, "Anything") == "captcha"
+    assert classify_portal_response(105, "Wrong verification code") == "captcha"
     assert classify_portal_response(-1, "Verification code error") == "captcha"
+    assert classify_portal_response(503, "The gift code has been used") == "skip"
     assert classify_portal_response(-2, "This code has already been claimed") == "skip"
     assert classify_portal_response(-2, "Duplicate redemption limit reached") == "skip"
+    assert classify_portal_response(201, "The server is busy, please try again later") == "fail"
+    assert classify_portal_response(-1, "Redemption unsuccessful") == "fail"
     assert classify_portal_response(-1, "Character ID not found") == "fail"
 
     assert parse_redeem_codes("CODE1, CODE2\nCODE3; CODE1  CODE4") == [
@@ -304,7 +310,7 @@ async def test_web_redeem_api_endpoints(ctx):
         )
         assert bad_resp.status == 400
 
-        transport.responses.append((0, "Claimed via mail"))
+        transport.responses.append((1, "Redemption successful"))
         ok_resp = await client.post(
             "/api/redeem/submit",
             headers=headers,
@@ -328,3 +334,51 @@ async def test_web_redeem_api_endpoints(ctx):
         assert len(hist["redemptions"]) == 1
         assert hist["redemptions"][0]["ign"] == "WebTester"
         assert hist["redemptions"][0]["code"] == "ABC123"
+        assert hist["redemptions"][0]["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_redemption_status_backfill_on_connect(tmp_path):
+    db_path = tmp_path / "backfill.db"
+    async with aiosqlite.connect(db_path) as conn:
+        await conn.execute(
+            """
+            CREATE TABLE redemptions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                cid TEXT NOT NULL,
+                server_id TEXT NOT NULL,
+                code TEXT NOT NULL,
+                status TEXT NOT NULL,
+                portal_code INTEGER,
+                message TEXT,
+                actor TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        await conn.executemany(
+            """
+            INSERT INTO redemptions (cid, server_id, code, status, portal_code, message, actor, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                ("4298118914", "90001", "OKCODE1", "fail", 1, "Redemption successful", "u1", "2026-12-28T06:03:31+00:00"),
+                ("4295225185", "90001", "BUSYCODE", "fail", 201, "The server is busy, please try again later", "u2", "2026-12-27T15:16:38+00:00"),
+                ("4295061804", "90001", "USEDCODE", "skip", 503, "The gift code has been used", "u3", "2026-12-27T16:16:54+00:00"),
+            ],
+        )
+        await conn.commit()
+
+    settings = Settings(sqlite_path=str(db_path))
+    db = Database(settings)
+    await db.connect()
+    try:
+        rows = await db.list_redemptions(limit=10)
+        by_code = {r["code"]: r["status"] for r in rows}
+        assert by_code["OKCODE1"] == "ok"
+        assert by_code["BUSYCODE"] == "fail"
+        assert by_code["USEDCODE"] == "skip"
+        stats = await db.get_stats()
+        assert stats["redeemed_count"] == 1
+    finally:
+        await db.close()

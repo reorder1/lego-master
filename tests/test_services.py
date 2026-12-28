@@ -221,11 +221,26 @@ async def test_web_admin_auth_and_api(ctx):
         rev_data = await resp.json()
         assert rev_data["user"]["discord_id"] is None
 
-        # Authenticated dashboard renders sortable User Directory table
+        # Authenticated dashboard renders homepage, navigation, and sortable User Directory table
         headers = {"Authorization": aiohttp.encode_basic_auth("admin", "secret")}
         page = await client.get("/", headers=headers)
         assert page.status == 200
         html = await page.text()
+        assert 'id="tab-home"' in html
+        assert 'id="tab-users" class="tab-panel" hidden' in html
+        assert "What do you want to do?" in html
+        for label in (
+            "Update users",
+            "Distribute code rewards",
+            "Redeem codes",
+            "Audit",
+            "Users",
+            "Code Rewards",
+            "Code Redeemer",
+            "Audit Log",
+        ):
+            assert label in html
+        assert 'ok: "success"' in html
         assert 'id="usersTable"' in html
         assert html.count('commandfor="usersTable" command="--sort"') == 5
         assert 'aria-sort="ascending"' in html
